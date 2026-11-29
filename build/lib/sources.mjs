@@ -35,11 +35,19 @@ export async function latestRelease() {
  * Returns Map(seq -> fn) holding only entries with a rank < 999999.
  */
 export async function loadPriority() {
-  // The EDRDG web server times out now and then: 5 tries with 20 s pauses, then one try at the FTP mirror over http.
-  const primary = 'https://www.edrdg.org/pub/Nihongo/JMdict_e.gz';
-  const fallback = 'http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz';
+  // The EDRDG server is often unreachable from GitHub's build servers (3 failed builds, 2026-11-26 to 2026-11-29):
+  // 2 tries at the web server, 1 at the FTP host over http, then the copy kept in this repo's `source-mirror`
+  // release (uploaded by hand from a machine that reaches edrdg.org; refresh it when JMdict changes a lot).
+  const urls = [
+    'https://www.edrdg.org/pub/Nihongo/JMdict_e.gz',
+    'https://www.edrdg.org/pub/Nihongo/JMdict_e.gz',
+    'http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz',
+    'https://github.com/Nostramadeus/nearest-jisho/releases/download/source-mirror/JMdict_e.gz',
+  ];
+  const last = urls.length - 1;
   for (let attempt = 0; ; attempt++) {
-    const url = attempt < 5 ? primary : fallback;
+    const url = urls[attempt];
+    if (attempt === last) log('  edrdg.org unreachable: using the source-mirror copy (may be older than today)');
     log(`priority tags from ${url}`);
     try {
       const res = await fetchOk(url);
@@ -75,7 +83,7 @@ export async function loadPriority() {
       log(`  ${entries} entries, ${out.size} with priority tags, ${rePri.size} with a reading priority tag (re_pri)`);
       return out;
     } catch (e) {
-      if (attempt >= 5) throw e;
+      if (attempt >= last) throw e;
       log(`  retry (${e.message})`);
       await new Promise((r) => setTimeout(r, 20000));
     }
