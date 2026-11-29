@@ -1,7 +1,8 @@
 // Words in a pasted text (SPEC 17.2 / 17.3). Pure module: runs in the worker and in node.
 // Lowest-total-weight split (SPEC 19.1): common words win over rare ones; it can still be wrong (stated in the note).
 import { toHiragana, isKana } from './romaji.js';
-import { deinflect, posBits, isStemLabel, T } from './deinflect.js';
+import { deinflect, posBits, isDerivedLabel, redupWordOk, voicedRedup, REDUP, T } from './deinflect.js';
+import { idiomCands } from './idioms.js';
 import { pRank } from './cost.js';
 import { mixedSpans } from './mixed.js';
 
@@ -67,16 +68,21 @@ export function wiktPosBits(p) {
   return 0;
 }
 const posOk = (pack, rec, type) => (rec.s || []).some((sense) => (sense.p || []).some((p) => (pack === 'wikt' ? wiktPosBits(p) : posBits(p)) & type));
-const viaIsStem = (via) => String(via || '').split(' + ').some(isStemLabel);
+// SPEC 32.6 / 35: a stem suffix, a repeated form or a left-out particle (a derived match) never beats an own entry
+const viaIsStem = (via) => String(via || '').split(' + ').some(isDerivedLabel);
 
 /** Deinflected candidates of s in the pack: a record with that form whose part of speech fits the rule chain. */
 function deinflectCands(store, pack, s, rule) {
   const out = [];
   const seen = new Set();
+  const voiced = voicedRedup(toHiragana(s)); // SPEC 35.2: ときとき is 時々 typed without voicing, no repeated form
+  const voicedWord = !!voiced && exact(store, 'words', voiced).length > 0;
   for (const cand of deinflectAll(s)) {
+    if (voicedWord && cand.via.includes(REDUP)) continue;
     for (const id of exact(store, pack, cand.form)) {
       if (seen.has(id)) continue;
-      if (!posOk(pack, store.getRecord(pack, id), cand.type)) continue;
+      // any: SPEC 35.2, X of a repeated XX that is a word of its own (ぴくりぴくり; adverbs, sound words ...)
+      if (cand.any ? pack !== 'words' || !redupWordOk(store.getRecord(pack, id)) : !posOk(pack, store.getRecord(pack, id), cand.type)) continue;
       seen.add(id);
       const c = { pack, id, rule, via: cand.via.join(' + '), base: cand.form };
       if (cand.suru) c.suru = true;
@@ -118,6 +124,9 @@ function rulesOneToThree(store, s, mixed, at, ranking = 'fiction') {
   if (c3.length) return c3.map((id) => ({ pack: 'wikt', id, rule: 3 }));
   const c3d = store.has('wikt') ? deinflectCands(store, 'wikt', s, 3) : [];
   if (c3d.length) return c3d;
+  // 6. an idiom typed without its を / が (SPEC 35.6: ゴマすって = 胡麻を擂る), as typed or deinflected
+  const c6 = idiomCands(store, s, deinflectAll);
+  if (c6.length) return c6;
   // 5. a word with part typed in kana (SPEC 30), found for the whole run by mixedSpans(). base = its written form
   const hits = mixed ? mixed.get(at) : null;
   if (!hits) return [];
@@ -134,7 +143,8 @@ function oneKanaFilter(store, s, cands) {
 /** 17.3: true written-form match before a deinflected one, then rank, then record id. */
 function choose(store, cands, ranking) {
   // SPEC 34.1: ord (set by rulesOneToThree when a deinflected word outranks the true matches) comes first
-  const key = (c) => [c.ord || 0, c.via ? (String(c.via).split(' + ').some(isStemLabel) ? 2 : 1) : 0, // SPEC 32.6: an own entry (寒がる) before base + stem suffix (寒い)
+  const key = (c) => [c.ord || 0, c.via ? (viaIsStem(c.via) ? 2 : 1) : 0, // SPEC 32.6 / 35: an own entry (寒がる) before base + stem suffix (寒い)
+    c.suru ? 1 : 0, // SPEC 35.5: a verb before a noun + する of the same text (ふかしすぎ = 吹かす, not 負荷する)
     store.rank(c.pack, c.id, ranking), c.pack === 'words' ? 0 : c.pack === 'wikt' ? 1 : 2, c.id];
   return cands.slice().sort((a, b) => {
     const x = key(a), y = key(b);
@@ -156,8 +166,8 @@ function laterKanaReading(store, c, s) {
   if (!rec.k || !rec.k.length || !rec.r || !rec.r.length) return false;
   return toHiragana(rec.r[0]) !== toHiragana(s);
 }
-// SPEC 19.1: + 4 deinflection only, + 6 wikt only, + 8 names only; SPEC 30: + 8 part typed in kana
-const EXTRA = { 1: 0, 2: 4, 3: 6, 4: 8, 5: 8 };
+// SPEC 19.1: + 4 deinflection only, + 6 wikt only, + 8 names only; SPEC 30: + 8 part typed in kana; SPEC 35.6: + 4 particle left out
+const EXTRA = { 1: 0, 2: 4, 3: 6, 4: 8, 5: 8, 6: 4 };
 
 /**
  * Candidate records of one edge: the first matching rule 1, 2, 3, 5 (one-kana rule applied), else 4 (names, L >= 2).
@@ -345,7 +355,7 @@ export const DIGITS_WEIGHT = 10;
  * digits (SPEC 34.15): the run starts with that many digits. From its first character: an edge digits + counter for
  * every counter of 1 to 4 characters right after them (weight 10 + P), and the digits alone as a separator (weight 10).
  */
-function runEdges(store, chars, from, to, ranking, digits = 0) {
+function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false } = {}) {
   const n = to - from;
   const edges = Array.from({ length: n }, () => []);
   if (digits) {
@@ -355,7 +365,7 @@ function runEdges(store, chars, from, to, ranking, digits = 0) {
     for (let k = 1; k < digits; k++) edges[k].push({ L: 1, w: UNKNOWN_WEIGHT, seg: { kind: 'unknown', text: chars[from + k] } });
   }
   // SPEC 30: partly-kana words of the run, Map(start * 64 + length -> hits); positions count from the run's start
-  const mixed = mixedSpans(store, 'words', from === 0 && to === chars.length ? chars : chars.slice(from, to));
+  const mixed = noMixed ? new Map() : mixedSpans(store, 'words', from === 0 && to === chars.length ? chars : chars.slice(from, to));
   // (digits are no kana or kanji, so mixedSpans never matches across them; positions still count from the run start)
   /**
    * SPEC 32.7 (mirror of 30.3): a rule-5 word whose kana part is one leading particle kana (も掻いて = 藻掻いて) is
@@ -394,7 +404,9 @@ function runEdges(store, chars, from, to, ranking, digits = 0) {
       const oneKanaFn = L === 1 && allKana(s);
       // SPEC 34.3: a partly-kana (rule 5) or Wiktionary (rule 3) word that is also deinflected adds the +4 of rule 2.
       // SPEC 34.20: a kana piece that is a later reading of a kanji word adds KANA_READING_EXTRA.
-      const w = oneKanaFn ? 10 : 10 + pRank(store.rank(best.pack, best.id, ranking)) + EXTRA[best.rule] + ((best.rule === 5 || best.rule === 3) && best.via ? EXTRA[2] : 0)
+      // SPEC 35.6: a left-out particle (rule 6) that is also inflected adds the +4 of rule 2 too
+      const inflected6 = best.rule === 6 && String(best.via).split(' + ').length > 1;
+      const w = oneKanaFn ? 10 : 10 + pRank(store.rank(best.pack, best.id, ranking)) + EXTRA[best.rule] + (((best.rule === 5 || best.rule === 3) && best.via) || inflected6 ? EXTRA[2] : 0)
         + (best.rule === 1 && laterKanaReading(store, best, s) ? KANA_READING_EXTRA : 0);
       const seg = { kind: 'word', text: s, start: from + k, end: from + k + L, pack: best.pack, id: best.id, rule: best.rule, others: sorted.length - 1, weight: w };
       if (best.via) { seg.via = best.via; seg.base = best.base; if (best.suru) seg.suru = true; }
@@ -513,4 +525,36 @@ function altSplits(store, edges, path, from, margin) {
 export function isFunctionWord(store, seg) {
   if (seg.kind !== 'word' || Array.from(seg.text).length > 2 || seg.pack === 'names') return false;
   return firstPos(store.getRecord(seg.pack, seg.id)).some((p) => FUNCTION_POS.has(p));
+}
+
+/**
+ * SPEC 35.3: the words inside a multi-word expression (軍配が上がる -> 軍配, 上がる; 捕らぬ狸の皮算用 -> 捕る, 狸,
+ * 皮算用). `head` = the headword shown. The splitter runs over it without the edge of the whole headword (and without
+ * the partly-kana rule 5: a headword is a dictionary spelling). Kept only when every piece is a word and at least one is
+ * a function word (17.4); the result is the other pieces, in text order, each record once:
+ * [{ pack, id, text, base? }] (base: the dictionary form of an inflected piece). Empty for anything else.
+ */
+export const PARTS_MIN_CHARS = 4;
+export function expressionParts(store, head, { ranking = 'fiction', self = null } = {}) {
+  const chars = Array.from(String(head || ''));
+  const n = chars.length;
+  if (n < PARTS_MIN_CHARS || n > 2 * SEGMENT_MAX_LEN || !hasKanji(head) || !chars.every(isWordChar) || !store.has('words')) return [];
+  if (chars.some((ch) => isDigit(ch))) return [];
+  const edges = runEdges(store, chars, 0, n, ranking, 0, { noMixed: true });
+  edges[0] = edges[0].filter((e) => e.L !== n);
+  const path = bestPath(edges, n);
+  if (path.some((e) => e.seg.kind !== 'word')) return [];
+  const fn = (e) => isFunctionWord(store, e.seg);
+  if (!path.some(fn)) return [];
+  const out = [], seen = new Set();
+  for (const e of path) {
+    if (fn(e)) continue;
+    const key = `${e.seg.pack}:${e.seg.id}`;
+    if (seen.has(key) || (self && self.pack === e.seg.pack && self.id === e.seg.id)) continue;
+    seen.add(key);
+    const part = { pack: e.seg.pack, id: e.seg.id, text: e.seg.text };
+    if (e.seg.via && e.seg.base) part.base = e.seg.base;
+    out.push(part);
+  }
+  return out;
 }

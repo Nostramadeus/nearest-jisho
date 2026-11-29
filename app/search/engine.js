@@ -4,8 +4,9 @@ import { canon, hasKana, romajiToKana, kanaToRomaji, toHiragana, latinRewrite, i
 import { fold } from './fold.js';
 import { prepareQuery, distance, budget, reasonFor, letterMask, popcount, INF, P_LIMITS, pRank } from './cost.js';
 import { kanaVariants, latinVoicedVariants, KANA_LABEL } from './kanavariants.js';
-import { posBits, viaNote, isStemLabel } from './deinflect.js';
-import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN } from './segment.js';
+import { posBits, viaNote, isDerivedLabel, redupWordOk, voicedRedup, STEM, REDUP, T } from './deinflect.js';
+import { idiomCands } from './idioms.js';
+import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, expressionParts, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN } from './segment.js';
 import { mixedNote } from './mixed.js';
 
 export const TITLES = {
@@ -516,21 +517,32 @@ function deinflectHits(store, ctx, word, hits, shown = word, pack = 'words') {
   const ks = store.keySpace(pack, 'k');
   if (!ks || !word) return;
   const bits = pack === 'wikt' ? wiktPosBits : posBits;
+  // SPEC 35.1 / 35.2: a repeated form, or a kana noun + げ, is not offered when the typed text is a word of its own
+  // (カリカリ is never 借りる, まつげ never 松 + -ge)
+  const trueT0 = () => { for (const h of hits.values()) if (h.tier === 0 && !h.via) return true; return false; };
+  const kanaTyped = allKanaStr(word);
+  const voiced = voicedRedup(toHiragana(word)); // SPEC 35.2: ときとき is 時々 (ときどき) typed without voicing
+  const voicedWord = !!voiced && store.keySpace('words', 'k')?.find(voiced) >= 0;
   for (const cand of deinflectAll(word)) {
     const i = ks.find(cand.form);
     if (i < 0) continue;
+    if (voicedWord && cand.via.includes(REDUP)) continue;
+    const junkIfWord = cand.via.includes(REDUP) || (kanaTyped && cand.via.includes(STEM.ge) && (cand.type & (T.N | T.VSN)));
+    if (junkIfWord && trueT0()) continue;
     for (const id of ks.idsOf(i)) {
       const old = hits.get(id);
       if (old && old.tier === 0 && !old.via) continue;
       const rec = store.getRecord(pack, id);
-      let ok = false;
-      for (const s of rec.s || []) {
+      // SPEC 35.2: X of a repeated XX that is a word of its own (ぴくりぴくり: adverbs, sound words ...)
+      let ok = !!cand.any && pack === 'words' && redupWordOk(rec);
+      if (!cand.any) for (const s of rec.s || []) {
         for (const p of s.p || []) if (bits(p) & cand.type) { ok = true; break; }
         if (ok) break;
       }
       if (!ok) continue;
       const hit = {
-        pack, id, tier: 0, sub: cand.via.some(isStemLabel) ? 2.5 : 2, cost: 0, via: cand.via.join(' + '), base: cand.form, typed: shown,
+        // SPEC 35.5: a noun + する reading comes after a verb of the same text (ふかしすぎ: 吹かす before 負荷する)
+        pack, id, tier: 0, sub: (cand.via.some(isDerivedLabel) ? 2.5 : 2) + (cand.suru ? 0.25 : 0), cost: 0, via: cand.via.join(' + '), base: cand.form, typed: shown,
         space: 'k', key: cand.form, keyLen: cand.form.length,
       };
       if (cand.suru) hit.suru = true; // SPEC 34.5: the note names 勉強する
@@ -555,6 +567,19 @@ function markSearchOnly(store, hits) {
   }
 }
 export const SEARCH_ONLY_NOTE = 'search-only spelling of';
+
+const allKanaStr = (s) => Array.from(String(s)).every((ch) => isKana(ch.codePointAt(0)));
+
+/**
+ * SPEC 35.6: an idiom typed without its を / が (ゴマすって = 胡麻を擂る), tried when the words pack has no tier-0 hit.
+ * Hits: tier 0, sub 2.5 (after every own entry), note "... is 胡麻を擂る with を left out (te-form)".
+ */
+function idiomHits(store, ctx, word, hits, shown = word) {
+  if (!word) return;
+  for (const c of idiomCands(store, word, deinflectAll)) {
+    put(hits, { pack: 'words', id: c.id, tier: 0, sub: 2.5, cost: 0, via: c.via, base: c.base, typed: shown, space: 'k', key: c.base, keyLen: c.base.length });
+  }
+}
 
 // ---------- a word with part typed in kana, SPEC 30 ----------
 
@@ -853,6 +878,7 @@ export function search(store, query, opts = {}) {
   if (kind === 'kanji') {
     for (const p of jaPacks) writtenT02(store, ctx, p, typed, hits[p], false);
     deinflectHits(store, ctx, typed, hits.words);
+    if (!hasTier0(hits.words)) idiomHits(store, ctx, typed, hits.words); // SPEC 35.6
     // SPEC 34.7: a word only the Wiktionary pack has is deinflected too, when the words pack has no tier-0 hit
     if (has('wikt') && !hasTier0(hits.words)) deinflectHits(store, ctx, typed, hits.wikt, typed, 'wikt');
     if (!hasTier0(hits.words) && !hasTier0(hits.wikt)) mixedHits(store, ctx, typed, hits.words); // SPEC 30
@@ -889,6 +915,8 @@ export function search(store, query, opts = {}) {
       const ra = cAlt ? romajiToKana(typed.toLowerCase().replace(/\s+/g, ''), { nnBoth: true }) : null;
       if (ra && ra.clean) deinflectHits(store, ctx, ra.kana, hits.words);
     }
+    // SPEC 35.6: an idiom without its を / が, when nothing typed is a word
+    if (!hasTier0(hits.words) && (isKana || rk.clean)) idiomHits(store, ctx, isKana ? typed : rk.kana, hits.words, isKana ? typed : rk.kana);
     // SPEC 34.7: deinflected to a Wiktionary record when the words pack has no tier-0 hit
     if (has('wikt') && !hasTier0(hits.words) && (isKana || rk.clean)) deinflectHits(store, ctx, isKana ? typed : rk.kana, hits.wikt, isKana ? typed : rk.kana, 'wikt');
     for (const p of jaPacks) markSearchOnly(store, hits[p]); // SPEC 34.17
@@ -975,6 +1003,8 @@ export function search(store, query, opts = {}) {
       } else if (h.searchOnly) { // SPEC 34.17
         h.note = SEARCH_ONLY_NOTE + ' ' + shownHead(store.getRecord(h.pack, h.id));
       }
+      const parts = partsFor(store, ctx, h); // SPEC 35.3
+      if (parts) h.parts = parts;
       // SPEC 18: every non-exact row shows its reason label
       if (!h.note && (h.tier === 1 || (h.tier === 3 && h.via !== 'contains') || h.label)) {
         const l = labelOf(h, kind === 'kana');
@@ -1026,6 +1056,13 @@ export function search(store, query, opts = {}) {
       const tg = textGroup(store, ctx, typed, readings);
       if (tg) { out.groups.unshift(tg); out.suggestions = []; } // SPEC 21.3: text input gets no chips
     }
+  }
+  // SPEC 35.5: clean romaji of several words (tasuketekure, tasukete kure) goes through the text splitter too, when
+  // nothing else is a good guess: no tier-0 / tier-1 Japanese hit, no English hit (a correction counts), no Japanese
+  // suggestion with S <= 12; kept when the split has 2 or more words and no unknown piece. Chips stay.
+  if (ctx.phase === 'full' && kind === 'latin') {
+    const tg = latinTextGroup(store, ctx, typed, hits, en, out.suggestions);
+    if (tg) out.groups.unshift(tg);
   }
   // SPEC 27.1: kanji query without an exact written-form key: same-reading kanji chips (never mixed into the results)
   if (kind === 'kanji') {
@@ -1187,6 +1224,55 @@ function labelOf(h, isKana) {
   return null;
 }
 
+export const LATIN_TEXT_MIN_KANA = 4;
+export const LATIN_TEXT_MAX_S = 12;
+function latinTextGroup(store, ctx, typed, hits, en, suggestions) {
+  const rk = romajiToKana(typed.toLowerCase().replace(/\s+/g, ''));
+  if (!rk.clean || Array.from(rk.kana).length < LATIN_TEXT_MIN_KANA) return null;
+  if (countTier(hits.words, 1) + countTier(hits.wikt, 1) > 0) return null;
+  // no English hit at all: a hit of an English correction counts too (seperate -> separate is English, not せぺらて)
+  if (en && (Object.values(en.res).some((m) => m.size > 0) || en.dym)) return null;
+  if ((suggestions || []).some((x) => x.side === 'ja' && x.S !== null && x.S <= LATIN_TEXT_MAX_S)) return null;
+  const tg = textGroup(store, ctx, rk.kana);
+  if (!tg || tg.wordCount < 2 || tg.segments.some((x) => x.kind === 'unknown')) return null;
+  return tg;
+}
+
+// ---------- SPEC 35.3: the words inside a multi-word expression ----------
+const PARTS_MISC = new Set(['id', 'proverb']);
+const PARTS_PARTICLE_RE = /[をがにでとのはへも]/;
+const WIKT_PHRASE_RE = /phrase|idiom|proverb|成句|慣用|ことわざ|諺/i;
+export const PARTS_CACHE_MAX = 2000;
+const partsCache = new WeakMap(); // store -> Map(key -> parts)
+/**
+ * Parts of an expression hit (SPEC 35.3): for a words / wikt record whose shown headword has a kanji, at least 4
+ * characters, and part of speech exp (misc id / proverb; Wiktionary: phrase, idiom, proverb, 成句 ...) or a particle
+ * inside it. [{ pack, id, text, base? }] or null.
+ */
+export function partsFor(store, ctx, h) {
+  if (h.pack !== 'words' && h.pack !== 'wikt') return null;
+  const rec = store.getRecord(h.pack, h.id);
+  const typedForm = h.hl && h.hl.space === 'k' && (rec.k || []).includes(h.hl.form) ? h.hl.form : null;
+  const head = typedForm || shownHead(rec);
+  const ch = Array.from(head || '');
+  if (ch.length < 4 || !KANJI_RE.test(head)) return null;
+  const inner = PARTS_PARTICLE_RE.test(ch.slice(1, -1).join(''));
+  const senses = rec.s || [];
+  const ok = h.pack === 'words'
+    ? inner || senses.some((x) => (x.p || []).includes('exp') || (x.m || []).some((m) => PARTS_MISC.has(m)))
+    : inner || senses.some((x) => (x.p || []).some((p) => WIKT_PHRASE_RE.test(p)));
+  if (!ok) return null;
+  let cache = partsCache.get(store);
+  if (!cache) partsCache.set(store, (cache = new Map()));
+  const key = `${h.pack}:${h.id}:${head}:${ctx.ranking}`;
+  if (!cache.has(key)) {
+    if (cache.size > PARTS_CACHE_MAX) cache.clear();
+    const parts = expressionParts(store, head, { ranking: ctx.ranking, self: { pack: h.pack, id: h.id } });
+    cache.set(key, parts.length ? parts : null);
+  }
+  return cache.get(key);
+}
+
 function hasTier0(map) {
   for (const h of map.values()) if (h.tier === 0) return true;
   return false;
@@ -1245,6 +1331,8 @@ function textGroup(store, ctx, typed, readings = []) {
       r.note = mixedNote(seg.text, seg.base);
     }
     if (seg.counter) r.note = COUNTER_NOTE; // SPEC 34.21: number + counter
+    const parts = partsFor(store, ctx, { pack: seg.pack, id: seg.id, hl: null }); // SPEC 35.3
+    if (parts) r.parts = parts;
     return r;
   };
   // Order (29.3): every word by the character it starts at; at the same character the chosen word first.
@@ -1341,6 +1429,7 @@ function pub(h) {
   if (h.sense !== undefined) o.sense = h.sense;
   if (h.base) o.base = h.base;
   if (h.promoted) o.promoted = true;
+  if (h.parts) o.parts = h.parts; // SPEC 35.3
   return o;
 }
 

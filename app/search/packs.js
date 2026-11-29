@@ -4,7 +4,7 @@
 
 import { fold, hash32 } from './fold.js';
 import { letterMask } from './cost.js';
-import { kanaToRomaji } from './romaji.js';
+import { kanaToRomaji, toHiragana } from './romaji.js';
 import { ADDITIONS, ADDITION_RANK } from './additions.js';
 
 export const PACKS = ['words', 'names', 'wikt']; // searchable packs
@@ -12,6 +12,13 @@ export const SENT = 'sent'; // Tatoeba sentence pack (SPEC 13): no .meta, key sp
 /** Load order (SPEC 13.4). "kanji" is kanji.json. */
 export const LOAD_ORDER = ['words', 'kanji', 'wikt', 'sent', 'names'];
 export const SPACES = { words: ['r', 'k', 'e'], names: ['r', 'k'], wikt: ['r', 'k', 'e'] };
+/**
+ * SPEC 35.4: key spaces a pack may have (read from keys.json only; older data has none). wikt j: "<written form>\t<reading
+ * in hiragana>" of a JMdict word -> the Japanese Wiktionary records holding its definitions (records without other keys).
+ */
+export const OPTIONAL_SPACES = { wikt: ['j'] };
+/** SPEC 35.4: at most this many Japanese definitions per word. */
+export const JA_DEFS_MAX = 4;
 
 /** Files of one pack in the default layout (used by the worker for progress and by the update downloader). */
 export function packFiles(pack) {
@@ -189,12 +196,14 @@ class Pack {
     this.common = null; // lazily filled: 0 unknown, 1 not common, 2 common
     this.base = Infinity; // first id of the added records (SPEC 32.4); Infinity = none
     this.extra = [];
+    this.patch = null; // SPEC 35.4: Map(id -> senses the app code appends to a data record)
   }
   record(id) {
     if (id >= this.base) return this.extra[id - this.base]; // SPEC 32.4: records added by the app code
     let rec = this.cache.get(id);
     if (rec) return rec;
     rec = JSON.parse(td.decode(this.dat.subarray(this.off[id], this.off[id + 1])));
+    if (this.patch && this.patch.has(id)) rec.s = [...(rec.s || []), ...this.patch.get(id)]; // SPEC 35.4
     if (this.cache.size > 4000) this.cache.clear();
     this.cache.set(id, rec);
     return rec;
@@ -217,16 +226,39 @@ function englishKeys(text) {
  */
 export function mergeRecords(p, records, rank) {
   const ks = p.spaces.k;
-  const exists = (rec) => [...(rec.k || []), ...(rec.r || [])].some((f) => {
-    const i = ks ? ks.find(f.normalize('NFKC')) : -1;
-    if (i < 0) return false;
-    return Array.from(ks.idsOf(i)).some((id) => (p.record(id).r || []).some((x) => (rec.r || []).includes(x)));
-  });
-  const add = records.filter((rec) => !exists(rec));
-  if (!add.length) return 0;
-  const base = p.n;
+  /** The first pack record with one of rec's forms and one of its readings, or -1. */
+  const match = (rec) => {
+    for (const f of [...(rec.k || []), ...(rec.r || [])]) {
+      const i = ks ? ks.find(f.normalize('NFKC')) : -1;
+      if (i < 0) continue;
+      for (const id of ks.idsOf(i)) if ((p.record(id).r || []).some((x) => (rec.r || []).includes(x))) return id;
+    }
+    return -1;
+  };
   const keys = { r: new Map(), k: new Map(), e: new Map() };
   const put = (m, key, val) => { if (!key) return; let a = m.get(key); if (!a) m.set(key, (a = [])); if (!a.includes(val)) a.push(val); };
+  const add = [];
+  for (const rec of records) {
+    const id = match(rec);
+    if (id < 0) { add.push(rec); continue; }
+    if (!rec.append) continue; // SPEC 32.4: the data has the word: it wins
+    // SPEC 35.4: a sense-append item adds its senses (src "nj") to that record, unless the record already has one of
+    // their glosses (a later JMdict that gains the sense wins)
+    const old = p.record(id);
+    const have = new Set((old.s || []).flatMap((x) => x.g || []));
+    const senses = (rec.s || []).filter((x) => !(x.g || []).some((g) => have.has(g))).map((x) => ({ ...x, src: 'nj' }));
+    if (!senses.length) continue;
+    const n0 = (old.s || []).length;
+    if (!p.patch) p.patch = new Map();
+    p.patch.set(id, [...(p.patch.get(id) || []), ...senses]);
+    p.cache.delete(id);
+    senses.forEach((sense, j) => { for (const g of sense.g || []) for (const w of englishKeys(g)) put(keys.e, w, id * 16 + Math.min(n0 + j, 15)); });
+  }
+  if (!add.length) {
+    for (const s of Object.keys(p.spaces)) if (keys[s] && keys[s].size) p.spaces[s] = mergeKeys(p.spaces[s], keys[s]);
+    return 0;
+  }
+  const base = p.n;
   add.forEach((rec, x) => {
     const id = base + x;
     for (const f of rec.r || []) put(keys.r, kanaToRomaji(f), id);
@@ -326,7 +358,7 @@ export class PackStore {
     if (keysJson) {
       const obj = JSON.parse(td.decode(u8(keysJson)));
       keysJson = null;
-      for (const s of SPACES[name]) {
+      for (const s of [...SPACES[name], ...(OPTIONAL_SPACES[name] || [])]) {
         if (obj[s]) p.spaces[s] = new KeySpace(obj[s].keys, obj[s].ptr, obj[s].ids);
         obj[s] = null;
       }
@@ -439,6 +471,38 @@ export class PackStore {
     return this.kanjiData;
   }
   kanji(literal) { return this.kanjiData ? this.kanjiData[literal] || null : null; }
+
+  /**
+   * SPEC 35.4: Japanese Wiktionary definitions of a words record: { s: [senses], u: page link } or null. Looked up by
+   * (written form, reading) pairs of the record (a record without written form: its readings), never by a reading alone
+   * of a word that has kanji (かき of Japanese Wiktionary is not 柿, 牡蠣 ...). At most JA_DEFS_MAX senses.
+   */
+  jaDefs(rec) {
+    const ks = this.keySpace('wikt', 'j');
+    if (!ks || !rec || !rec.r) return null;
+    const forms = rec.k && rec.k.length ? rec.k : rec.r;
+    const seen = new Set(), glosses = new Set(), s = [];
+    let u = '';
+    for (const f of forms) {
+      for (const r of rec.r) {
+        const i = ks.find(f.normalize('NFKC') + '\t' + toHiragana(r.normalize('NFKC')));
+        if (i < 0) continue;
+        for (const id of ks.idsOf(i)) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const w = this.getRecord('wikt', id);
+          if (!u && w.u) u = w.u;
+          for (const x of w.s || []) {
+            const g = (x.g || []).join('; ');
+            if (!g || glosses.has(g)) continue;
+            glosses.add(g);
+            s.push(x);
+          }
+        }
+      }
+    }
+    return s.length ? { s: s.slice(0, JA_DEFS_MAX), u } : null;
+  }
 
   /** Pitch pack (SPEC 25), loaded when the first entry page opens. */
   async loadPitch() {

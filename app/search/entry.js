@@ -1,6 +1,6 @@
 // Entry page data (SPEC 10.2). Pure: no DOM, no fetch. Works on a PackStore.
 import { kanaToRomaji, toHiragana } from './romaji.js';
-import { prefixRecords, shownHead } from './engine.js';
+import { prefixRecords, shownHead, partsFor } from './engine.js';
 import { pitchKey, fittingValues, readingsByPriority } from './pitch.js';
 
 const KANJI_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3005\u{20000}-\u{3134f}]/u;
@@ -219,6 +219,14 @@ export function entryData(store, pack, id, { ranking = 'fiction', sentLoading = 
     pitch: pack === 'words' ? pitchOf(store, rec) : null,
     sentences: pack === 'names' ? [] : store.has('sent') ? sentencesFor(store, pack, rec) : sentLoading ? null : [],
   };
+  // SPEC 35.3: the words inside an expression; SPEC 35.4: Japanese Wiktionary definitions of a JMdict word
+  data.parts = (partsFor(store, { ranking }, { pack, id, hl: null }) || []).map((pt) => {
+    const out = { ...pt, rec: store.getRecord(pt.pack, pt.id) };
+    const n = addressOrdinal(store, pt.pack, pt.id);
+    if (n > 0) out.n = n;
+    return out;
+  });
+  data.jx = pack === 'words' && typeof store.jaDefs === 'function' ? store.jaDefs(rec) : null;
   // section 5: words that start with the headword (words pack only; not for names or records without kanji)
   if (pack !== 'names' && rec.k && rec.k.length && store.has('words')) {
     const exclude = pack === 'words' ? id : -1;

@@ -1,6 +1,6 @@
 // Pure HTML rendering for result cards (no DOM access), shared by main.js and the tests.
 import { POS, MISC, FIELD, DIALECT, NAME_TYPE, SLANG_CODES, label } from './labels.js';
-import { entryAddress, entryHash, usuallyKana } from './search/entry.js';
+import { entryAddress, entryHash, usuallyKana, shownHead } from './search/entry.js';
 import { firstGloss } from './favorites.js';
 import { kanaToRomaji } from './search/romaji.js';
 import { pitchHtml, readingsFor } from './search/pitch.js';
@@ -160,12 +160,60 @@ export function sensesHtml(rec, hit, isWikt, opts = {}) {
     const extra = [...(s.f || []).map((f) => label(FIELD, f)), ...(s.d || []).map((d) => label(DIALECT, d))];
     const extraHtml = extra.length ? ` <span class="info">(${esc(extra.join(', '))})</span>` : '';
     const info = s.i ? ` <span class="info">${esc(s.i)}</span>` : '';
+    const nj = s.src === 'nj' && rec.src !== 'nj' ? ` <span class="tag g">${esc(ADDITIONS_SOURCE)}</span>` : ''; // SPEC 35.4
     let ex = '';
     if (opts.allExamples) ex = (s.x || []).map(exampleHtml).join('');
     else if (i === 0 && s.x && s.x.length) ex = exampleHtml(s.x[0]);
-    return `<li>${posLine}<span${ja ? ' lang="ja"' : ''}>${gl}</span>${tags}${extraHtml}${info}${ex}</li>`;
+    return `<li>${posLine}<span${ja ? ' lang="ja"' : ''}>${gl}</span>${tags}${nj}${extraHtml}${info}${ex}</li>`;
   });
   return `<ol>${items.join('')}</ol>`;
+}
+
+/** SPEC 35.3: label of the words inside an expression. */
+export const PARTS_HEAD = 'Words in this expression';
+/** One part of an expression (SPEC 35.3): { pack, id, text, base?, rec, n? } -> { addr, head, reading, gloss }. */
+export function partRow(pt) {
+  const rec = pt.rec || {};
+  const forms = [...(rec.k || []), ...(rec.r || [])];
+  const head = forms.includes(pt.base) ? pt.base : forms.includes(pt.text) ? pt.text : shownHead(rec);
+  const reading = readingsFor(rec, head)[0] || (rec.r || [])[0] || '';
+  const gloss = rec.s && rec.s[0] && rec.s[0].g ? rec.s[0].g[0] : '';
+  return { addr: entryAddress(pt.pack, rec, pt.n || 0), head, reading: reading !== head ? reading : '', gloss };
+}
+/** SPEC 35.3: compact rows of the words inside an expression, at the top of its card body; each opens its entry. */
+export function partsHtml(parts) {
+  if (!parts || !parts.length) return '';
+  return `<div class="parts"><p class="parts-h">${PARTS_HEAD}</p>` + parts.map((pt) => {
+    const x = partRow(pt);
+    return `<a class="fnrow part" href="${esc(entryHash(x.addr))}"><span class="seg" lang="ja">${esc(x.head)}</span>` +
+      `${x.reading ? ` <span class="kana" lang="ja">${esc(x.reading)}</span>` : ''}${x.gloss ? ` <span class="info">${esc(x.gloss)}</span>` : ''}</a>`;
+  }).join('') + '</div>';
+}
+
+/** SPEC 35.4: the Japanese Wiktionary definitions of a JMdict word (hit.jx / entry jx = { s: [senses], u }). */
+export const JA_DEFS = 'Japanese definitions';
+export const JA_DEFS_SOURCE = 'Japanese Wiktionary';
+const RESTRICTED_MISC = new Set(['arch', 'obs', 'hist', 'obsc', 'rare']);
+/** No JMdict sense of general use: every one has a field (kabuki, Buddh, sumo ...) or an archaic / historical tag. */
+export function onlyRestrictedSenses(rec) {
+  const own = (rec.s || []).filter((x) => x.src !== 'nj');
+  return own.length > 0 && own.every((x) => (x.f && x.f.length) || (x.m || []).some((m) => RESTRICTED_MISC.has(m)));
+}
+function jaDefsList(jx) {
+  return '<ol class="jadefs-list">' + jx.s.map((x) => `<li><span lang="ja">${esc((x.g || []).join('; '))}</span>` +
+    `${(x.m || []).map((m) => ` <span class="tag g">${esc(m)}</span>`).join('')}</li>`).join('') + '</ol>' +
+    (jx.u ? `<div class="link"><a href="${esc(jx.u)}" target="_blank" rel="noopener">Open in Japanese Wiktionary</a></div>` : '');
+}
+/**
+ * SPEC 35.4: in a card: shown open when every JMdict sense is restricted (onlyRestrictedSenses), else behind the toggle
+ * "Japanese definitions (N)". opts.open: always open (entry page).
+ */
+export function jaDefsHtml(rec, jx, opts = {}) {
+  if (!jx || !jx.s || !jx.s.length) return '';
+  const tag = ` <span class="tag g">${JA_DEFS_SOURCE}</span>`;
+  if (opts.open || onlyRestrictedSenses(rec)) return `<div class="jadefs"><p class="jadefs-h">${JA_DEFS}${tag}</p>${jaDefsList(jx)}</div>`;
+  return `<button type="button" class="toggle" data-act="jadefs" aria-expanded="false">${JA_DEFS} (${jx.s.length})</button>` +
+    `<div class="jadefs" hidden>${jaDefsList(jx)}</div>`;
 }
 
 export function exampleHtml(pair) {
@@ -215,7 +263,7 @@ export function cardHtml(hit, gi, ri, opts = {}) {
     `<div class="kanji${fu ? ' fu' : ''}" lang="ja"><span class="hw" role="link" tabindex="0">${fu ? rubyHtml(fu, headMark, readMark) : markText(head, headMark)}</span>${copyHtml(head)}</div>` +
     `${roma ? `<div class="romaji">${esc(roma)}</div>` : ''}` +
     `${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</div>` +
-    `<div class="body">${notes}${body}${moreEx}${forms}${link}</div></article>`;
+    `<div class="body">${notes}${partsHtml(hit.parts)}${body}${jaDefsHtml(rec, hit.jx)}${moreEx}${forms}${link}</div></article>`;
 }
 
 
@@ -288,6 +336,10 @@ export function entryHtml(d, opts = {}) {
   } else {
     html += sec('Meanings', sensesHtml(rec, {}, isWikt, { allExamples: true }));
   }
+  // SPEC 35.3: the words inside an expression
+  if (d.parts && d.parts.length) html += sec(PARTS_HEAD, `<ul class="starts">${d.parts.map((pt) => { const x = partRow(pt); return `<li><a href="${esc(entryHash(x.addr))}"><span lang="ja">${esc(x.head)}</span>${x.reading ? ` <span class="kana" lang="ja">${esc(x.reading)}</span>` : ''}</a>${x.gloss ? ` <span class="info">${esc(x.gloss)}</span>` : ''}</li>`; }).join('')}</ul>`);
+  // SPEC 35.4: Japanese Wiktionary definitions of a JMdict word, open on the entry page
+  if (d.jx && d.jx.s && d.jx.s.length) html += sec(`${JA_DEFS} (${d.jx.s.length}) <span class="tag g">${JA_DEFS_SOURCE}</span>`, jaDefsList(d.jx));
   if (d.sentences === null) html += sec('Sentences with this word', `<p class="dim">${SENT_LOADING}</p>`);
   else if (d.sentences && d.sentences.length) {
     html += sec(`Sentences with this word (${d.sentences.length})`, `<ol class="sents">${d.sentences.map(sentenceHtml).join('')}</ol>`);

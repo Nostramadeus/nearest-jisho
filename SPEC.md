@@ -517,7 +517,7 @@ Goal: paste a phrase or a few sentences (彼方の空まで) and see every word 
 No separate mode and no extra click: it is one more result group.
 
 ### 17.1 When it appears
-- KANA and KANJI queries only (never LATIN), length 3 to 500 characters (code points) after trimming; longer input is
+- KANA and KANJI queries (LATIN only under the gate of SPEC 35.5: clean romaji of several words), length 3 to 500 characters (code points) after trimming; longer input is
   cut to 500 with the note `Only the first 500 characters are analysed.`
 - It appears when the query as a whole has NO tier-0 hit in the words or wikt pack (deinflected hits count as hits).
   Then the group `Words in this text` is the FIRST group; the usual groups (prefix, contains, names) follow.
@@ -1199,3 +1199,87 @@ page tests `test/audit-page.test.mjs`, acceptance rows "34.x" in `tools/query.mj
 - 34.22 English corrections (4.9): the hits of the best correction (the did-you-mean one) come before those of the next
   corrections (`sub` = the correction's place). Found when the rebuilt data (JMdict 2026-11-23) ranked 必死 (for
   "desperate") above 離す for seperate; acceptance row #41.
+
+## 35. Owner's report R-002: six classes of search bugs (2026-11-30)
+Source: `carbon/R-002.md` (the six reports) and `carbon/R-002-answer.md` (the plan by an outside model, checked against
+the code before each change). Unit tests `test/r002.test.mjs`; acceptance rows "35.x" in `tools/query.mjs --accept`
+(the owner's six inputs first, including the full sentence of report 6).
+
+Common rule (35.1, 35.2, 35.6): a "derived" match (a stem suffix of 32.6, a repeated form, a particle left out) always
+comes after the typed text's own entry: in search it is a tier-0 hit with sub 2.5 (after every true and plainly
+deinflected hit), in the text splitter it never wins over a true match (`isDerivedLabel` in `deinflect.js`).
+
+### 35.1 -げ on nouns and verb stems
+- Noun (n, vs) + げ: 思案げ = 思案 + `-ge: seeming, looking`. Masu stem + げ (godan and ichidan): ありげ = ある,
+  心得げ = 心得る. i-adjective stem in さ + げ: なさげ = ない, よさげ = よい.
+- Guard: a noun or verb -げ needs at least 2 characters before げ (逃げ is never 煮る + -ge, 影 never 蚊 + -ge).
+- In search, a kana noun + げ is not offered when the typed text is a word of its own (まつげ = 睫毛, never 松 + -ge).
+- Not added: げな / げに as one piece (思案げに stays 思案げ / に).
+
+### 35.2 A word typed twice
+- XX with X of 2 or more characters: X is a verb masu stem (にじりにじり = 躙る, あえぎあえぎ = 喘ぐ), or X is itself a word
+  whose part of speech is an adverb, a sound word (on-mim), an interjection or an adjective (ぴくりぴくり = ピクリ). X + an
+  inflected X (巡り巡って = 巡る, te-form). Label `repeated form`; note `にじりにじり is the repeated form of 躙る`.
+- Not offered: when the text is a word of its own (カリカリ, 時々); when XX with the second X voiced is a word
+  (ときとき, tokitoki = 時々 typed without voicing: never 解く); a repeated noun (時 + 時) is never a repeated form.
+- A word with its own entry wins: あえぎあえぎ lists 喘ぎ喘ぎ (JMdict has it).
+
+### 35.3 The words inside an expression
+- Which hits: a words or Wiktionary record whose shown headword has a kanji, at least 4 characters, and part of speech
+  exp (or misc id / proverb; Wiktionary: phrase, idiom, proverb, 成句 ...) or one of をがにでとのはへも inside it.
+- How: the text splitter runs over the headword without the edge of the whole headword and without rule 5 (30);
+  kept only when every piece is a word and at least one is a function word (17.4); the parts are the other pieces, in
+  text order, each record once, an inflected piece by its dictionary form (捕らぬ = 捕る). 軍配が上がる -> 軍配, 上がる;
+  捕らぬ狸の皮算用 -> 捕る, 狸, 皮算用. ありがとう (no kanji) and 思い出す (no particle) get none.
+- Display: compact rows at the top of the card body (`Words in this expression`; each row: word, reading, first gloss;
+  a tap opens its entry page, one history step as in 33), in "Japanese words" and in "Words in this text"; the entry
+  page has the section `Words in this expression` after Meanings. The idiom stays one card and one chip.
+- Code: `expressionParts` (`segment.js`), `partsFor` (`engine.js`, cached, 2,000 entries), `partsHtml` (`render.js`).
+
+### 35.4 Senses JMdict lacks
+- Finding (checked 2026-11-30 in the Kaikki extract `ja-extract.jsonl.gz` of 2026-10-30): Japanese Wiktionary has the
+  sense. Entry あらごと (noun, kanji form 荒事): 1. 誇張された派手な演出。… (歌舞伎); 2. 荒々しい行為。 The entry 荒事 itself
+  is only the stub "あらごとの漢字表記".
+- (a) Nearest Jisho additions (32.4) may add senses to a JMdict word: an item with `append: true` adds its senses with
+  `src: "nj"` to the record with the same written form and reading (`Pack.patch`; English keys too), unless that record
+  already has one of their glosses. Such a sense carries the tag `Nearest Jisho additions`. First item: 荒事 (あらごと)
+  "rough business; violence; dirty work involving force" (the owner's words).
+- (b) Data: the wikt build keeps the Japanese Wiktionary definitions of words JMdict has, as wikt records without
+  r / k / e keys (never a search hit) and a new key space `j`: `<written form>\t<reading in hiragana>` (`jaCandidate`,
+  `resolveJaDefs` in `build/lib/packs.mjs`; build flag `--no-ja-defs` turns it off). Matching: the entry's headword, its
+  forms tagged kanji, and for a kana headword with one entry only, the kanji spellings whose "kanji spelling of" stub
+  points to it (上がる -> あがる); for each such form, the JMdict records with it; no reading of its own -> the readings
+  its senses name in brackets (（くさ）), else the form's only JMdict record; exactly one record must fit; an entry whose
+  readings come from its senses (角: （つの）, （かど）) gives one record per reading. A kana form only for JMdict words
+  without a written form, and never when the entry has a kanji form (かき is not 柿, 牡蠣). Senses: no form-of / alt-of
+  stubs, no repeated parent gloss, at most 4. Name entries (角 = すみ, a surname) are left out.
+- App: `PackStore.jaDefs(rec)` looks up the record's (written form, reading) pairs (a record without written form: its
+  readings) and returns at most 4 senses. Older data without space j: nothing shown.
+- Display: block `Japanese definitions` with the tag `Japanese Wiktionary` and the page link, after the senses of the
+  card: open when every JMdict sense is restricted (a field tag such as kabuki, Buddh, sumo, or arch / obs / hist / obsc
+  / rare); else behind the toggle `Japanese definitions (N)`. Always open on the entry page (section after Meanings and
+  Words in this expression).
+- Size, measured 2026-11-30 on the mini PC with the extract above and the local words pack (English Wiktionary left
+  out): +69,901 records, +14.67 MB raw, +3.93 MB gzip; 64,717 of 219,040 words records get definitions, 6,437 of them
+  shown open. The release build logs `wikt Japanese definitions of JMdict words (ON): N records, M keys`.
+
+### 35.5 -すぎ and romaji of several words
+- Masu stem + すぎ / 過ぎ (the noun, label `-sugiru: too much`) and + 過ぎる; the same after i- and na-adjectives
+  (真面目すぎ = 真面目). ふかしすぎ = 吹かす. A verb comes before a noun + する of the same text (ふかしすぎ: 吹かす, then
+  負荷する; search sub + 0.25, splitter choice).
+- Romaji (spaced or not) goes through the text splitter in phase full when: it converts cleanly to kana of 4 or more kana;
+  no tier-0 / tier-1 Japanese hit; no English hit at all (a hit of an English correction counts: seperate); no Japanese
+  suggestion with S <= 12; the split has 2 or more words and no unknown piece. The group comes first; the chips stay.
+  tasuketekure / tasukete kure -> たすけて / くれ. Replaces "never LATIN" of 17.1.
+
+### 35.6 An idiom typed without を or が
+- Only を and が may be left out (never に, で, と, の, は). Index (lazy, once): every words record with a verb or
+  i-adjective sense whose written form, search-only form or reading is noun + を / が + predicate with exactly one を / が
+  (only keys with a kanji next to the particle are scanned: 93 ms on the PC); keys = every spelling of the noun + every
+  spelling of the predicate, in hiragana. A kana noun part needs 2 or more kana (きつく is never 気がつく, みいる never
+  身が入る).
+- Matched as typed or deinflected, only when there is no true or deinflected match (search: no tier-0 hit; splitter:
+  after rules 1 to 3 as rule 6, weight 10 + P + 4, + 4 more when inflected). Label `を left out`; note
+  `ゴマすって is 胡麻を擂る with を left out (te-form)`. 手焼いた = 手を焼く.
+- 風邪ひいた lists 風邪ひく (JMdict has the particle-less form as its own entry, which wins).
+- Code: `app/search/idioms.js`.

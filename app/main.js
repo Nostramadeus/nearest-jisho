@@ -883,7 +883,7 @@ resultsEl.addEventListener('click', (e) => {
   const card = e.target.closest('.card');
   if (!card) return;
   if (S.query.trim()) addRecent(S.query); // a tap counts as a finished search
-  const tog = e.target.closest('button[data-act="examples"]');
+  const tog = e.target.closest('button[data-act="examples"], button[data-act="jadefs"]'); // SPEC 35.4: Japanese definitions
   if (tog) {
     const box = tog.nextElementSibling;
     box.hidden = !box.hidden;

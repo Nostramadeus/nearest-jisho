@@ -61,6 +61,8 @@ for (const p of LOAD_ORDER) { // same order as the worker (SPEC 13.4)
 }
 const loadMs = Math.round(performance.now() - t0);
 
+/** SPEC 35.3: headwords of the parts of an expression hit (the dictionary form of an inflected part). */
+const partHeads = (h) => (h.parts || []).map((p) => { const r = store.getRecord(p.pack, p.id); return (r.k && r.k[0]) || (r.r && r.r[0]) || '?'; });
 const head = (h) => { if (h.pack === 'kanji') return h.kanji; const r = store.getRecord(h.pack, h.id); return (r.k && r.k[0]) || (r.r && r.r[0]) || '?'; };
 function line(h) {
   const r = store.getRecord(h.pack, h.id);
@@ -72,7 +74,10 @@ function line(h) {
   if (h.via) tags.push(`via ${h.via}`);
   const m = store.meta(h.pack, h.id);
   tags.push(`ff ${m.ff} fn ${m.fn}`);
-  return `${word}${reading}  ${gloss}  [${tags.join(', ')}]${h.note ? `  -- ${h.note}` : ''}`;
+  const parts = h.parts ? `  {parts: ${partHeads(h).join(', ')}}` : ''; // SPEC 35.3
+  const jx = h.pack === 'words' ? store.jaDefs(r) : null; // SPEC 35.4
+  const ja = jx ? `  {Japanese definitions: ${jx.s.map((x) => x.g.join('; ')).join(' | ').slice(0, 160)}}` : '';
+  return `${word}${reading}  ${gloss}  [${tags.join(', ')}]${h.note ? `  -- ${h.note}` : ''}${parts}${ja}`;
 }
 
 function time(q, phase, n = 5) {
@@ -110,7 +115,7 @@ function show(q) {
         const r = store.getRecord(h.pack, h.id);
         const hw = (r.k && r.k[0]) || (r.r && r.r[0]);
         const extra = [h.pack !== 'words' ? h.pack : '', h.fn ? 'function word' : '', h.via ? `via ${h.via}` : '', h.others ? `${h.others} other entries` : ''].filter(Boolean).join(', ');
-        console.log(`   ${x.text} -> ${hw} (${(r.r || [])[0] || ''})${extra ? `  [${extra}]` : ''}`);
+        console.log(`   ${x.text} -> ${hw} (${(r.r || [])[0] || ''})${extra ? `  [${extra}]` : ''}${h.note ? `  -- ${h.note}` : ''}${h.parts ? `  {parts: ${partHeads(h).join(', ')}}` : ''}`);
       }
       for (const h of g.results) { // SPEC 32.3: words of the reading in brackets
         if (!h.fromReading) continue;
@@ -327,6 +332,45 @@ const STUDY = [
   ['十分だ', (r) => splitIs(['十分', 'だ'])(r) && textHead(r, '十分') === '十分', '34.21 十分 (enough) is not 10 minutes'],
   ['振り帰った', (r) => (r.suggestions || []).some((x) => x.chip === '振り返った'), '34.16 chip 振り返った for the inflected slip'],
   ['omiage', (r) => firstIs('お土産')(r) && rowsOf(r)[0].note === 'search-only spelling of お土産', '34.17 omiage: お土産 with the search-only note (おみあげ)'],
+  // SPEC 35: owner's report R-002 (2026-11-30), the six inputs first, then Carbon's rows
+  ['思案げ', (r) => firstIs('思案')(r) && rowsOf(r)[0].via === '-ge: seeming, looking' && !groupOf(r, 'text'), '35.1 (owner) 思案げ: 思案 + -ge, no split'],
+  ['nijirinijiri', (r) => firstIs('躙る')(r) && rowsOf(r)[0].via === 'repeated form', '35.2 (owner) nijirinijiri: 躙る, repeated form'],
+  ['にじりにじり', (r) => firstIs('躙る')(r) && rowsOf(r)[0].note === 'にじりにじり is the repeated form of 躙る' && !groupOf(r, 'text'), '35.2 (owner) にじりにじり: 躙る, no split'],
+  ['軍配が上がる', (r) => firstIs('軍配が上がる')(r) && partHeads(rowsOf(r)[0]).join('/') === '軍配/上がる', '35.3 (owner) 軍配が上がる with its parts 軍配, 上がる'],
+  ['荒事', (r) => { const rec = firstIs('荒事')(r) && store.getRecord('words', rowsOf(r)[0].id); return !!rec && rec.s.some((s) => s.g.includes('(theatrical) fighting scene')) && rec.s.some((s) => s.src === 'nj' && s.g.includes('violence')); },
+    '35.4 (owner) 荒事: the kabuki sense and the added sense rough business / violence'],
+  ['fukashisugi', (r) => (firstIs('吹かす')(r) || firstIs('蒸かす')(r)) && rowsOf(r)[0].via === '-sugiru: too much' && !r.didYouMean, '35.5 (owner) fukashisugi: 吹かす (or 蒸かす) + -sugi, no did-you-mean line'],
+  ['ふかしすぎ', (r) => (firstIs('吹かす')(r) || firstIs('蒸かす')(r)) && !groupOf(r, 'text'), '35.5 (owner) ふかしすぎ: 吹かす first, no split into 不可視 / 過ぎ'],
+  ['守ってくれるという魔族にゴマすって、いざという時のために自分の腕も磨いておく', (r) => textHead(r, 'ゴマすって') === '胡麻を擂る' && /with を left out/.test(textItem(r, 'ゴマすって').note || ''),
+    '35.6 (owner) the full sentence: ゴマすって -> 胡麻を擂る (を left out)'],
+  ['shiange', (r) => firstIs('思案')(r) && /-ge: seeming, looking$/.test(rowsOf(r)[0].note || ''), '35.1 shiange: 思案 1st'],
+  ['思案げに首をかしげた', (r) => splitIs(['思案げ', 'に', '首をかしげた'])(r) && textHead(r, '思案げ') === '思案', '35.1 思案げ / に / 首をかしげた'],
+  ['まつげ', (r) => firstIs('睫毛')(r) && !rowsOf(r).some((h) => (h.via || '').includes('-ge')), '35.1 まつげ: 睫毛, no 松 + -ge (unchanged)'],
+  ['悩ましげ', (r) => firstIs('悩ましげ')(r) && !rowsOf(r)[0].via, '35.1 the own entry 悩ましげ stays 1st (unchanged)'],
+  ['にじりにじりと後ずさる', (r) => splitIs(['にじりにじり', 'と', '後ずさる'])(r) && textHead(r, 'にじりにじり') === '躙る', '35.2 にじりにじり / と / 後ずさる'],
+  ['あえぎあえぎ走る', (r) => splitIs(['あえぎあえぎ', '走る'])(r) && ['喘ぎ喘ぎ', '喘ぐ'].includes(textHead(r, 'あえぎあえぎ')), '35.2 あえぎあえぎ / 走る (own entry 喘ぎ喘ぎ first)'],
+  ['ぴくりぴくり', (r) => firstIs('ピクリ')(r) && rowsOf(r)[0].via === 'repeated form', '35.2 ぴくりぴくり: ピクリ, a sound word typed twice'],
+  ['カリカリ', (r) => firstIs('カリカリ')(r) && !rowsOf(r).some((h) => h.via === 'repeated form'), '35.2 カリカリ: own entry, no 借りる / 刈る (unchanged)'],
+  ['みみ', (r) => firstIs('耳')(r) && !rowsOf(r).some((h) => h.via), '35.2 みみ: 耳, never 見る (unchanged)'],
+  ['ときとき', (r) => !rowsOf(r).some((h) => h.via === 'repeated form'), '35.2 ときとき is 時々 without voicing: no repeated form of 解く'],
+  ['彼に軍配が上がった', (r) => splitIs(['彼', 'に', '軍配が上がった'])(r) && partHeads(textItem(r, '軍配が上がった')).join('/') === '軍配/上がる', '35.3 the text card of 軍配が上がる has its parts'],
+  ['捕らぬ狸の皮算用', (r) => firstIs('捕らぬ狸の皮算用')(r) && partHeads(rowsOf(r)[0]).join('/') === '捕る/狸/皮算用', '35.3 捕らぬ狸の皮算用: parts 捕る, 狸, 皮算用'],
+  ['ありがとう', (r) => firstIs('有難う')(r) && !rowsOf(r)[0].parts, '35.3 ありがとう: no parts (kana only; unchanged)'],
+  ['思い出す', (r) => firstIs('思い出す')(r) && !rowsOf(r)[0].parts, '35.3 思い出す: no parts (no particle; unchanged)'],
+  ['荒事は任せろ', (r) => splitIs(['荒事', 'は', '任せろ'])(r) && store.getRecord('words', textItem(r, '荒事').id).s.some((s) => s.g.includes('violence')), '35.4 荒事 / は / 任せろ, the card has the violence sense'],
+  ['真面目すぎ', (r) => firstIs('真面目')(r) && rowsOf(r)[0].via === '-sugiru: too much', '35.5 真面目すぎ: 真面目 + -sugi'],
+  ['tasuketekure', (r) => splitIs(['たすけて', 'くれ'])(r) && textHead(r, 'たすけて') === '助ける' && textHead(r, 'くれ') === '呉れる', '35.5 unspaced romaji: たすけて / くれ'],
+  ['tasukete kure', (r) => splitIs(['たすけて', 'くれ'])(r), '35.5 spaced romaji: たすけて / くれ'],
+  ['jihso', (r) => !groupOf(r, 'text') && r.didYouMean?.key === 'jisho', '35.5 jihso: no split, did-you-mean jisho (unchanged)'],
+  ['seperate', (r) => !groupOf(r, 'text'), '35.5 seperate: an English correction, no split'],
+  ['守ってくれるという魔族にゴマすって', (r) => { const g = groupOf(r, 'text'); const w = g ? g.segments.filter((x) => x.kind === 'word').map((x) => x.text) : []; return w.slice(-3).join('/') === '魔族/に/ゴマすって' && textHead(r, 'ゴマすって') === '胡麻を擂る'; },
+    '35.6 ... 魔族 / に / ゴマすって (胡麻を擂る, not 掏る)'],
+  ['gomasutte', (r) => firstIs('胡麻を擂る')(r) && rowsOf(r)[0].via === 'を left out + te-form', '35.6 gomasutte: 胡麻を擂る, te-form, を left out'],
+  ['手焼いた', (r) => firstIs('手を焼く')(r) && rowsOf(r)[0].via === 'を left out + past', '35.6 手焼いた: 手を焼く, を left out'],
+  ['風邪ひいた', (r) => { const h = rowsOf(r)[0]; return !!h && (isForm(h, '風邪ひく') || isForm(h, '風邪を引く')) && store.getRecord('words', h.id).s[0].g.includes('to catch a cold'); },
+    '35.6 風邪ひいた: to catch a cold (JMdict has 風邪ひく as its own entry, which wins)'],
+  ['きつく叱る', (r) => splitIs(['きつく', '叱る'])(r) && textHead(r, 'きつく') === 'きつい', '35.6 きつく / 叱る, きつく = きつい, never 気がつく (unchanged)'],
+  ['見入る', (r) => firstIs('見入る')(r) && !rowsOf(r)[0].via, '35.6 見入る exact, never 身が入る (unchanged)'],
 ];
 /** "Words in this text" item of one segment. */
 function textItem(r, seg) {

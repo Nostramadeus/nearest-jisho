@@ -55,6 +55,7 @@ function lookup(P, space, key) {
 }
 
 const expectSpaces = { words: ['r', 'k', 'e'], names: ['r', 'k'], wikt: ['r', 'k', 'e'] };
+const optionalSpaces = { wikt: ['j'] }; // SPEC 35.4: Japanese definitions of JMdict words
 const opened = {};
 for (const pack of ['words', 'names', 'wikt']) {
   if (!fs.existsSync(path.join(OUT, `${pack}.dat`))) { fail(`${pack}: missing`); continue; }
@@ -73,7 +74,7 @@ for (const pack of ['words', 'names', 'wikt']) {
       ok(`${pack}[${i}] ff=${P.meta[2 * i]} fn=${P.meta[2 * i + 1]} ${JSON.stringify(r).slice(0, 110)}`);
     } catch (e) { fail(`${pack}[${i}]: ${e.message}`); }
   }
-  const spaces = Object.keys(P.spaces).sort().join();
+  const spaces = Object.keys(P.spaces).filter((s) => !(optionalSpaces[pack] || []).includes(s)).sort().join();
   spaces === expectSpaces[pack].slice().sort().join() ? ok(`${pack}: key spaces ${spaces}`) : fail(`${pack}: key spaces ${spaces}`);
   for (const [s, sp] of Object.entries(P.spaces)) {
     let sorted = true;

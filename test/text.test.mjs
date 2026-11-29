@@ -19,7 +19,10 @@ const textGroup = (r) => r.groups.find((g) => g.id === 'text');
 test('trigger: no group when the whole query is a word or a deinflected word; first group otherwise; never Latin', () => {
   assert.equal(textGroup(full('辞書')), undefined);
   assert.equal(textGroup(full('食べさせられた')), undefined); // deinflected hit counts as a hit
-  assert.equal(textGroup(full('jisho no sora')), undefined);
+  // SPEC 35.5 (replaces "never Latin"): clean romaji of several words goes through the splitter when nothing else
+  // is a good guess; an English word never does
+  assert.equal(textGroup(full('jisho no sora')).segments.filter((x) => x.kind === 'word').map((x) => x.text).join(' / '), 'じしょ / の / そら');
+  assert.equal(textGroup(full('dictionary')), undefined);
   assert.equal(textGroup(full('辞書の空', { phase: 'fast' })), undefined); // phase full only
   assert.equal(textGroup(full('の空')), undefined); // 2 characters: below the minimum of 3
   const r = full('彼方の空まで');

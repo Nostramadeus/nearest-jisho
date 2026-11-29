@@ -75,6 +75,17 @@ export const STEM = {
 };
 const STEM_LABELS = new Set(Object.values(STEM));
 export const isStemLabel = (name) => STEM_LABELS.has(name);
+/** SPEC 35.2: a word typed twice (にじりにじり = 躙る, あえぎあえぎ = 喘ぐ, ぴくりぴくり = ぴくり). */
+export const REDUP = 'repeated form';
+/** SPEC 35.6: an idiom typed without its particle を or が (ゴマすって = 胡麻を擂る). */
+export const leftOutLabel = (particle) => `${particle} left out`;
+const LEFT_OUT_RE = /^[をが] left out$/;
+export const isLeftOutLabel = (name) => LEFT_OUT_RE.test(String(name));
+/**
+ * SPEC 35: a "derived" match (stem suffix, repeated form, particle left out): ranked after every own entry of the
+ * typed text, in search (sub 2.5) and in the text splitter (never wins over a true match).
+ */
+export const isDerivedLabel = (name) => STEM_LABELS.has(name) || name === REDUP || isLeftOutLabel(name);
 
 const RULES = []; // [from, to, cin, cout, name]
 const ARU = new Set(['ある', '有る', '在る']);
@@ -91,6 +102,10 @@ function stemForms(stem, to, cout) {
   r(stem + 'たくない', to, T.INIT | T.ADJ, cout, N.taiNeg);
   r(stem + 'たかった', to, T.INIT, cout, N.taiPast);
   r(stem + 'すぎる', to, T.V1, cout, N.sugiru);
+  r(stem + '過ぎる', to, T.V1, cout, N.sugiru); // SPEC 35.5
+  r(stem + 'すぎ', to, T.INIT, cout, STEM.sugiru); // SPEC 35.5: the noun すぎ / 過ぎ (ふかしすぎ = 吹かす)
+  r(stem + '過ぎ', to, T.INIT, cout, STEM.sugiru);
+  if (cout === T.V1 || cout === T.V5) r(stem + 'げ', to, T.INIT, cout, STEM.ge); // SPEC 35.1: ありげ = ある, 心得げ = 心得る (guard in deinflect)
   r(stem + 'なさい', to, T.INIT, cout, N.nasai);
   r(stem + 'ながら', to, T.INIT, cout, N.nagara); // SPEC 32.8
   r(stem + 'つつ', to, T.INIT, cout, N.tsutsu);
@@ -251,13 +266,22 @@ r('くなる', 'い', T.V5, T.ADJ, N.kuNaru); // SPEC 32.4: くちくなった
 r('し', 'しい', T.INIT, T.ADJ, N.adjStem); // SPEC 32.1: 悩まし (needs a stem: see deinflect)
 // SPEC 32.6: stem suffixes. i-adjective stem + げ / み / がる (さ, そう, すぎる above)
 r('げ', 'い', T.INIT, T.ADJ, STEM.ge);
+r('さげ', 'い', T.INIT, T.ADJ, STEM.ge); // SPEC 35.1: なさげ = ない, よさげ = よい
 r('み', 'い', T.INIT, T.ADJ, STEM.mi);
 r('がる', 'い', T.V5, T.ADJ, STEM.garu);
+// SPEC 35.5: i-adjective stem + すぎ / 過ぎ (the noun) and 過ぎる
+r('すぎ', 'い', T.INIT, T.ADJ, STEM.sugiru);
+r('過ぎ', 'い', T.INIT, T.ADJ, STEM.sugiru);
+r('過ぎる', 'い', T.V1, T.ADJ, N.sugiru);
 // na-adjective + げ / さ / そう / すぎる / らしい
 r('げ', '', T.INIT, T.ADJNA, STEM.ge);
+r('げ', '', T.INIT, T.N | T.VSN, STEM.ge); // SPEC 35.1: noun + げ (思案げ = 思案); guard in deinflect
 r('さ', '', T.INIT, T.ADJNA, STEM.sa);
 r('そう', '', T.INIT, T.ADJNA, STEM.sou);
 r('すぎる', '', T.V1, T.ADJNA, STEM.sugiru);
+r('過ぎる', '', T.V1, T.ADJNA, STEM.sugiru); // SPEC 35.5: 真面目すぎ, 真面目過ぎる
+r('すぎ', '', T.INIT, T.ADJNA, STEM.sugiru);
+r('過ぎ', '', T.INIT, T.ADJNA, STEM.sugiru);
 r('らしい', '', T.INIT | T.ADJ, T.ADJNA, STEM.rashii);
 // noun + っぽい / らしい
 r('っぽい', '', T.INIT | T.ADJ, T.N, STEM.ppoi);
@@ -279,6 +303,90 @@ export const RULE_COUNT = RULES.length;
  * suru: the form is a noun that takes する (type VSN); the note names it as <noun>する.
  */
 export function deinflect(word, maxDepth = 3) {
+  const out = rules(word, maxDepth);
+  for (const c of redupCandidates(word, maxDepth)) out.push(c); // SPEC 35.2
+  return out;
+}
+
+/** SPEC 35.1: -げ on a noun or a verb stem needs at least 2 characters before げ (逃げ is never 煮る + -ge). */
+const GE_GUARD = T.N | T.VSN | T.V1 | T.V5;
+
+/**
+ * Masu-stem -> dictionary forms (SPEC 35.2): godan i-row -> u-row (にじり -> にじる), ichidan + る (見せ -> 見せる),
+ * suru (勉強し -> 勉強する). [{ form, type }]
+ */
+function masuBases(x) {
+  const last = x.slice(-1), stem = x.slice(0, -1);
+  const out = [];
+  if (!stem) return out;
+  for (const row of GODAN) if (row[1] === last) out.push({ form: stem + row[0], type: T.V5 });
+  out.push({ form: x + 'る', type: T.V1 });
+  if (last === 'し') out.push({ form: stem + 'する', type: T.VS });
+  return out;
+}
+/** The masu stem of a base form of `type` (inverse of masuBases), or null. */
+function masuOf(base, type) {
+  if (type & T.V5) {
+    const row = GODAN.find((g) => g[0] === base.slice(-1));
+    return row ? base.slice(0, -1) + row[1] : null;
+  }
+  if ((type & T.V1) && base.endsWith('る')) return base.slice(0, -1);
+  if ((type & T.VS) && base.endsWith('する')) return base.slice(0, -2) + 'し';
+  return null;
+}
+export const REDUP_MIN = 2; // characters of the repeated part
+/**
+ * SPEC 35.2: X of a repeated XX that is a word of its own must be an adverb, a sound word, an interjection or an
+ * adjective (ぴくりぴくり). A repeated noun is a word of its own with voicing (時々 = ときどき), never 時 + 時.
+ */
+const VOICED = { か: 'が', き: 'ぎ', く: 'ぐ', け: 'げ', こ: 'ご', さ: 'ざ', し: 'じ', す: 'ず', せ: 'ぜ', そ: 'ぞ', た: 'だ', ち: 'ぢ', つ: 'づ', て: 'で', と: 'ど', は: 'ば', ひ: 'び', ふ: 'ぶ', へ: 'べ', ほ: 'ぼ' };
+/**
+ * SPEC 35.2: XX with the first kana of the second X voiced (ときとき -> ときどき), or null. When that is a word (時々),
+ * the text is that word typed without its voicing, and no repeated form is offered.
+ */
+export function voicedRedup(word) {
+  const ch = Array.from(word);
+  const n = ch.length;
+  if (n < 2 * REDUP_MIN || n % 2 || ch.slice(0, n / 2).join('') !== ch.slice(n / 2).join('')) return null;
+  const v = VOICED[ch[n / 2]];
+  return v ? [...ch.slice(0, n / 2), v, ...ch.slice(n / 2 + 1)].join('') : null;
+}
+const REDUP_POS = new Set(['adv', 'adv-to', 'int', 'adj-na', 'adj-i', 'adj-t', 'adj-f', 'adj-no']);
+export const redupWordOk = (rec) => (rec.s || []).some((s) => (s.p || []).some((p) => REDUP_POS.has(p)) || (s.m || []).includes('on-mim'));
+
+/**
+ * SPEC 35.2: a word typed twice. word = X + X with X of 2 or more characters: X is a verb masu stem (にじりにじり ->
+ * 躙る, あえぎあえぎ -> 喘ぐ), or X itself is a word (ぴくりぴくり -> ぴくり; `any`: every part of speech fits).
+ * word = X + X' where X' is an inflected form of the verb whose masu stem is X (巡り巡って -> 巡る, te-form).
+ * via = [REDUP, ...rules of X'].
+ */
+export function redupCandidates(word, maxDepth = 3) {
+  const ch = Array.from(word);
+  const n = ch.length;
+  const out = [];
+  if (n < 2 * REDUP_MIN || n > 24) return out;
+  if (n % 2 === 0) {
+    const x = ch.slice(0, n / 2).join('');
+    if (x === ch.slice(n / 2).join('')) {
+      for (const b of masuBases(x)) out.push({ form: b.form, type: b.type, via: [REDUP] });
+      out.push({ form: x, type: ALL, via: [REDUP], any: true });
+      return out;
+    }
+  }
+  for (let i = REDUP_MIN; i <= n - REDUP_MIN; i++) {
+    const x = ch.slice(0, i).join(''), y = ch.slice(i).join('');
+    const head = ch.slice(0, i - 1).join('');
+    if (!y.startsWith(head) || y === x) continue;
+    for (const c of rules(y, maxDepth - 1)) {
+      if (!(c.type & (T.V5 | T.V1 | T.VS)) || masuOf(c.form, c.type) !== x) continue;
+      out.push({ form: c.form, type: c.type, via: [REDUP, ...c.via] });
+    }
+  }
+  return out;
+}
+
+/** The inflection rules of deinflect() (without SPEC 35.2). */
+function rules(word, maxDepth) {
   const out = [];
   const seen = new Map(); // form -> type bits already produced
   let frontier = [{ form: word, type: ALL, via: [] }];
@@ -293,6 +401,7 @@ export function deinflect(word, maxDepth = 3) {
         const stem = cand.form.slice(0, cand.form.length - from.length);
         const form = stem + to;
         if (!stem && (to.length <= 1 || name === N.adjStem)) continue; // a bare ending is not a word
+        if (name === STEM.ge && (cout & GE_GUARD) && Array.from(cand.form).length < 3) continue; // SPEC 35.1
         if (form === word) continue;
         const prevType = seen.get(form) || 0;
         if ((prevType & cout) === cout) continue;
@@ -321,6 +430,13 @@ export function deinflect(word, maxDepth = 3) {
  */
 export function viaNote(typed, base, via) {
   const parts = String(via).split(' + ');
+  // SPEC 35.2 / 35.6: "にじりにじり is the repeated form of 躙る", "ゴマすって is 胡麻を擂る with を left out (te-form)"
+  const special = parts.find((x) => x === REDUP || isLeftOutLabel(x));
+  if (special) {
+    const rest = parts.filter((x) => x !== special);
+    const tail = rest.length ? ` (${rest.join(' + ')})` : '';
+    return special === REDUP ? `${typed} is the ${REDUP} of ${base}${tail}` : `${typed} is ${base} with ${special}${tail}`;
+  }
   const stem = parts.filter(isStemLabel);
   if (!stem.length) return `${typed} is the ${via} form of ${base}`;
   const rest = parts.filter((x) => !isStemLabel(x));

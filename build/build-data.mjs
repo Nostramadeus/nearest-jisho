@@ -18,19 +18,21 @@ const ALL = ['words', 'names', 'kanji', 'wikt', 'sent', 'pitch']; // pitch reads
 
 function parseArgs(argv) {
   let only = ALL;
+  let jaDefs = true; // SPEC 35.4: Japanese Wiktionary definitions of JMdict words (wikt key space j)
   let wiktWide = true; // SPEC 34.8: the wider Wiktionary rule is ON (ruling 2026-11-26); --no-wikt-wide turns it off
   if (argv.length === 1 && argv[0] === '--rehash') return { only: [], rehash: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--wikt-wide') wiktWide = true;
     else if (a === '--no-wikt-wide') wiktWide = false;
+    else if (a === '--no-ja-defs') jaDefs = false; // SPEC 35.4
     else if (a === '--only') only = argv[++i].split(',');
     else if (a.startsWith('--only=')) only = a.slice(7).split(',');
     else throw new Error(`unknown argument ${a}`);
   }
   only = only.map((s) => s.trim()).filter(Boolean);
   for (const p of only) if (!ALL.includes(p)) throw new Error(`unknown pack ${p} (use ${ALL.join(',')})`);
-  return { only, wiktWide };
+  return { only, wiktWide, jaDefs };
 }
 
 function readVersion() {
@@ -55,7 +57,7 @@ function writeHashes() {
 }
 
 async function main() {
-  const { only, rehash, wiktWide } = parseArgs(process.argv.slice(2));
+  const { only, rehash, wiktWide, jaDefs } = parseArgs(process.argv.slice(2));
   if (rehash) { writeHashes(); return; } // node build/build-data.mjs --rehash: hashes for the data already in app/data
   const t0 = Date.now();
   // The canonical romaji used for space r is the app's own (app/search/romaji.js), so build and search agree.
@@ -88,7 +90,7 @@ async function main() {
     report.packs.kanji = r;
   }
   if (only.includes('wikt')) {
-    const r = await buildWikt({ romaji, jiten, wide: wiktWide });
+    const r = await buildWikt({ romaji, jiten, wide: wiktWide, jaDefs });
     writeVersion(release, { wikt: { n: r.n, bytes: r.bytes } });
     report.packs.wikt = r;
   }

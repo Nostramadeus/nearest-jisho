@@ -161,9 +161,20 @@ function resolveGroups(res) {
     for (const h of g.results) {
       h.rec = store.getRecord(h.pack, h.id);
       if (h.pack !== 'kanji') { const n = addressOrdinal(store, h.pack, h.id); if (n > 0) h.n = n; } // SPEC 34.12
+      resolveExtras(h);
     }
   }
   return res;
+}
+
+/** SPEC 35.3 / 35.4: records of an expression's parts, and the Japanese definitions of a words record. */
+function resolveExtras(h) {
+  for (const pt of h.parts || []) {
+    pt.rec = store.getRecord(pt.pack, pt.id);
+    const n = addressOrdinal(store, pt.pack, pt.id);
+    if (n > 0) pt.n = n;
+  }
+  if (h.pack === 'words') { const jx = store.jaDefs(h.rec); if (jx) h.jx = jx; }
 }
 
 function runSearch(m, phase) {
