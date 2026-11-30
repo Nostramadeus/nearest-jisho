@@ -128,8 +128,8 @@ test('update bar and credits footer stay present in the Settings view', async ()
   assert.match(css, /\.gear \{\s*position: relative; flex: 0 0 auto; width: 40px; height: 44px; border: 0; padding: 0; background: transparent;/);
   assert.match(css, /\.search \.tools \{ display: flex; gap: 2px;/);
   assert.match(css, /gap: 6px; align-items: center; \/\* 6 px to the search box \*\//);
-  assert.match(css, /height: 48px;[^}]*font-size: 18px;/);
-  assert.match(css, /@media \(min-width: 600px\) \{ \.search input \{ font-size: 20px; \} \}/);
+  assert.match(css, /height: 48px;[^}]*font-size: 16px;/);
+  assert.match(css, /@media \(min-width: 600px\) \{ \.search input \{ font-size: 18px; \} \}/);
   assert.match(css, /\.gear\[aria-pressed="true"\]::after \{[^}]*height: 2px; background: var\(--acc\);/);
 });
 

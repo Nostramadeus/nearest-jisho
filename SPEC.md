@@ -1328,3 +1328,9 @@ deinflected hit), in the text splitter it never wins over a true match (`isDeriv
 - Before: an addition without `append` was skipped when JMdict had the word, and an appended sense was skipped when it
   shared any one gloss with the record. Now both add their senses; a sense is left out only when its whole text is the
   same (`normDef`). Replaces that part of 32.4 and 35.4.
+
+## 36. Smaller text (added 2026-11-30, owner)
+- Main text and definitions 15 -> 14 px; secondary dictionaries (the Wiktionary definitions on a word's card and entry page)
+  14 -> 12 px; headword 28 -> 25 px on phones, 32 -> 28 px from 561 px; search box 18 -> 16 px, 20 -> 18 px from 600 px.
+- The search box is never under 16 px (iPhone Safari zooms the page in on a smaller field). Labels of 11 to 13 px keep their size.
+- Replaces the text size in 16.2.
