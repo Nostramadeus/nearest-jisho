@@ -3,9 +3,8 @@
 // PackStore.loadPack('words') merges these records into the words pack (packs.js mergeRecords): every search path
 // (worker, tools/query.mjs, the text splitter, deinflection) then finds them like any other record.
 // Record shape = a words record (SPEC 3) plus src "nj". Parts of speech are JMdict codes, so deinflection works.
-// A record is skipped when the words pack already has the same written form with the same reading (a later JMdict
-// that gains the word wins). SPEC 35.4: an item with append: true instead adds its senses (src "nj") to that record
-// (senses JMdict lacks), unless the record already has one of their glosses.
+// SPEC 35.11: when the words pack already has the same written form with the same reading, the item's senses (src "nj")
+// are added to that record; a sense is left out only when its text is the same as a sense the record has.
 
 export const ADDITIONS_SOURCE = 'Nearest Jisho additions';
 /** Rank of every addition (SPEC 32.4: treated as a common, mid-frequency word; P = 7 of the SPEC 18 table). */

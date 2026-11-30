@@ -246,12 +246,12 @@ export function mergeRecords(p, records, rank) {
   for (const rec of records) {
     const id = match(rec);
     if (id < 0) { add.push(rec); continue; }
-    if (!rec.append) continue; // SPEC 32.4: the data has the word: it wins
-    // SPEC 35.4: a sense-append item adds its senses (src "nj") to that record, unless the record already has one of
-    // their glosses (a later JMdict that gains the sense wins)
+    // SPEC 35.11: the data has the word: every item (`append` or not) adds its senses (src "nj") to that record. A sense
+    // is left out only when its text is the same as a sense the record has (normDef), never for one shared gloss.
     const old = p.record(id);
-    const have = new Set((old.s || []).flatMap((x) => x.g || []));
-    const senses = (rec.s || []).filter((x) => !(x.g || []).some((g) => have.has(g))).map((x) => ({ ...x, src: 'nj' }));
+    const text = (x) => normDef((x.g || []).join('; '));
+    const have = new Set((old.s || []).map(text));
+    const senses = (rec.s || []).filter((x) => !have.has(text(x))).map((x) => ({ ...x, src: 'nj' }));
     if (!senses.length) continue;
     const n0 = (old.s || []).length;
     if (!p.patch) p.patch = new Map();

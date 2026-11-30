@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writePack, fsReader } from './helpers/fixture.mjs';
-import { PackStore } from '../app/search/packs.js';
+import { PackStore, mergeRecords } from '../app/search/packs.js';
 import { search } from '../app/search/engine.js';
 import { segmentText, expressionParts } from '../app/search/segment.js';
 import { deinflect, viaNote, T, STEM, REDUP, voicedRedup } from '../app/search/deinflect.js';
@@ -182,6 +182,19 @@ test('35.4 a sense JMdict lacks (additions append) and the Japanese Wiktionary d
   assert.ok(onlyRestrictedSenses(gun));
   assert.match(jaDefsHtml(gun, store.jaDefs(gun)), /^<div class="jadefs"><p class="jadefs-h">Japanese definitions <span class="tag g">Japanese Wiktionary<\/span><\/p>/);
   assert.match(entryHtml(entryData(store, 'words', id)), /<h3>Japanese definitions \(2\) <span class="tag g">Japanese Wiktionary<\/span><\/h3><ol class="jadefs-list">/);
+});
+
+test('35.11 an addition to a word the data has: only identical text is left out', () => {
+  const merge = (items) => {
+    const old = { k: ['荒事'], r: ['あらごと'], s: [{ g: ['violence'] }, { g: ['to fight', 'to brawl'] }] };
+    const p = { spaces: { k: { find: (f) => (f === '荒事' ? 0 : -1), idsOf: () => [0] } }, record: () => old, cache: new Map(), n: 1 };
+    mergeRecords(p, items, 15000);
+    return ((p.patch && p.patch.get(0)) || []).map((x) => x.g.join('; '));
+  };
+  const item = (g, extra = {}) => ({ k: ['荒事'], r: ['あらごと'], src: 'nj', s: [{ p: ['n'], g }], ...extra });
+  assert.deepEqual(merge([item(['rough business', 'violence'], { append: true })]), ['rough business; violence'], 'one shared gloss does not drop the sense');
+  assert.deepEqual(merge([item(['dirty work'])]), ['dirty work'], 'an item without append is added too');
+  assert.deepEqual(merge([item(['Violence.'], { append: true }), item(['to fight', 'to brawl'])]), [], 'the same text is left out');
 });
 
 test('35.4 build: Japanese Wiktionary entries matched to JMdict records by (written form, reading)', () => {

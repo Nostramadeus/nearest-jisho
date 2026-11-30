@@ -1323,3 +1323,8 @@ deinflected hit), in the text splitter it never wins over a true match (`isDeriv
 - When the query itself is a derived word (stem suffix, attested doubling, particle left out), the "Did you mean" bar keeps
   only suggestions with S <= 12 (fukashisugi, shiange: no bar).
 - The idiom index (35.6) is built in warm-up slices in the worker.
+
+### 35.11 The additions list never loses a definition (added 2026-11-30, owner: "this should be done for all dictionary sources")
+- Before: an addition without `append` was skipped when JMdict had the word, and an appended sense was skipped when it
+  shared any one gloss with the record. Now both add their senses; a sense is left out only when its whole text is the
+  same (`normDef`). Replaces that part of 32.4 and 35.4.
