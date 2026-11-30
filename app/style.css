@@ -149,6 +149,7 @@ mark { background: none; color: var(--acc); font-weight: 700; }
 .parts .fnrow.part:last-child { border-bottom: 0; }
 .parts .fnrow.part .seg { font-size: 16px; }
 /* SPEC 35.4: Japanese Wiktionary definitions of a JMdict word */
+.toggle[data-act="jadefs"] { display: block; }
 .jadefs { margin-top: 4px; font-size: 14px; }
 .jadefs-h { margin: 4px 0 2px; font-size: 12px; color: var(--dim); }
 .card .jadefs ol, .entry .jadefs-list { margin: 0; padding-left: 22px; }

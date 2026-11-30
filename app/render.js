@@ -190,6 +190,14 @@ export function partsHtml(parts) {
   }).join('') + '</div>';
 }
 
+/** SPEC 35.9: a verb whose bare stem a piece of the text is, as a row above "N other entries". */
+export function stemRowHtml(st) {
+  const x = partRow(st);
+  const head = (st.rec.k || [])[0] || x.head; // the written form: 吹かす, 蒸かす and 更かす all read ふかす
+  return `<a class="fnrow part" href="${esc(entryHash(x.addr))}"><span class="seg" lang="ja">${esc(head)}</span>` +
+    ` <span class="pos">stem of <span lang="ja">${esc(head)}</span>, used as a noun</span>${x.gloss ? ` <span class="info">${esc(x.gloss)}</span>` : ''}</a>`;
+}
+
 /** SPEC 35.4: the Japanese Wiktionary definitions of a JMdict word (hit.jx / entry jx = { s: [senses], u }). */
 export const JA_DEFS = 'Japanese definitions';
 export const JA_DEFS_SOURCE = 'Japanese Wiktionary';
@@ -199,10 +207,12 @@ export function onlyRestrictedSenses(rec) {
   const own = (rec.s || []).filter((x) => x.src !== 'nj');
   return own.length > 0 && own.every((x) => (x.f && x.f.length) || (x.m || []).some((m) => RESTRICTED_MISC.has(m)));
 }
-function jaDefsList(jx) {
-  return '<ol class="jadefs-list">' + jx.s.map((x) => `<li><span lang="ja">${esc((x.g || []).join('; '))}</span>` +
+/** SPEC 35.7: the English Wiktionary definitions of a JMdict word. */
+export const EN_DEFS = 'More English definitions (Wiktionary)';
+function jaDefsList(jx, en = false) {
+  return '<ol class="jadefs-list">' + jx.s.map((x) => `<li><span${en ? '' : ' lang="ja"'}>${esc((x.g || []).join('; '))}</span>` +
     `${(x.m || []).map((m) => ` <span class="tag g">${esc(m)}</span>`).join('')}</li>`).join('') + '</ol>' +
-    (jx.u ? `<div class="link"><a href="${esc(jx.u)}" target="_blank" rel="noopener">Open in Japanese Wiktionary</a></div>` : '');
+    (jx.u ? `<div class="link"><a href="${esc(jx.u)}" target="_blank" rel="noopener">Open in ${en ? '' : 'Japanese '}Wiktionary</a></div>` : '');
 }
 /**
  * SPEC 35.4: in a card: shown open when every JMdict sense is restricted (onlyRestrictedSenses), else behind the toggle
@@ -214,6 +224,14 @@ export function jaDefsHtml(rec, jx, opts = {}) {
   if (opts.open || onlyRestrictedSenses(rec)) return `<div class="jadefs"><p class="jadefs-h">${JA_DEFS}${tag}</p>${jaDefsList(jx)}</div>`;
   return `<button type="button" class="toggle" data-act="jadefs" aria-expanded="false">${JA_DEFS} (${jx.s.length})</button>` +
     `<div class="jadefs" hidden>${jaDefsList(jx)}</div>`;
+}
+
+/** SPEC 35.7: English Wiktionary definitions, same rules as jaDefsHtml. */
+export function enDefsHtml(rec, ex, opts = {}) {
+  if (!ex || !ex.s || !ex.s.length) return '';
+  if (opts.open || onlyRestrictedSenses(rec)) return `<div class="jadefs"><p class="jadefs-h">${EN_DEFS} (${ex.s.length})</p>${jaDefsList(ex, true)}</div>`;
+  return `<button type="button" class="toggle" data-act="jadefs" aria-expanded="false">${EN_DEFS} (${ex.s.length})</button>` +
+    `<div class="jadefs" hidden>${jaDefsList(ex, true)}</div>`;
 }
 
 export function exampleHtml(pair) {
@@ -263,7 +281,7 @@ export function cardHtml(hit, gi, ri, opts = {}) {
     `<div class="kanji${fu ? ' fu' : ''}" lang="ja"><span class="hw" role="link" tabindex="0">${fu ? rubyHtml(fu, headMark, readMark) : markText(head, headMark)}</span>${copyHtml(head)}</div>` +
     `${roma ? `<div class="romaji">${esc(roma)}</div>` : ''}` +
     `${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</div>` +
-    `<div class="body">${notes}${partsHtml(hit.parts)}${body}${jaDefsHtml(rec, hit.jx)}${moreEx}${forms}${link}</div></article>`;
+    `<div class="body">${notes}${partsHtml(hit.parts)}${body}${enDefsHtml(rec, hit.ex)}${jaDefsHtml(rec, hit.jx)}${moreEx}${forms}${link}</div></article>`;
 }
 
 
@@ -338,6 +356,7 @@ export function entryHtml(d, opts = {}) {
   }
   // SPEC 35.3: the words inside an expression
   if (d.parts && d.parts.length) html += sec(PARTS_HEAD, `<ul class="starts">${d.parts.map((pt) => { const x = partRow(pt); return `<li><a href="${esc(entryHash(x.addr))}"><span lang="ja">${esc(x.head)}</span>${x.reading ? ` <span class="kana" lang="ja">${esc(x.reading)}</span>` : ''}</a>${x.gloss ? ` <span class="info">${esc(x.gloss)}</span>` : ''}</li>`; }).join('')}</ul>`);
+  if (d.ex && d.ex.s && d.ex.s.length) html += sec(`${EN_DEFS} (${d.ex.s.length})`, jaDefsList(d.ex, true)); // SPEC 35.7
   // SPEC 35.4: Japanese Wiktionary definitions of a JMdict word, open on the entry page
   if (d.jx && d.jx.s && d.jx.s.length) html += sec(`${JA_DEFS} (${d.jx.s.length}) <span class="tag g">${JA_DEFS_SOURCE}</span>`, jaDefsList(d.jx));
   if (d.sentences === null) html += sec('Sentences with this word', `<p class="dim">${SENT_LOADING}</p>`);
@@ -472,6 +491,7 @@ export function textGroupHtml(g, gi, opts = {}) {
     else {
       html += cardHtml(h, gi, i, opts);
       if (h.others > 0) {
+        for (const st of h.stems || []) html += stemRowHtml(st); // SPEC 35.9
         html += `<p class="others"><a href="#q=${encodeURIComponent(h.segment)}">${h.others} other entr${h.others === 1 ? 'y' : 'ies'} for <span lang="ja">${esc(h.segment)}</span></a></p>`;
       }
     }

@@ -11,6 +11,17 @@ export const ADDITIONS_SOURCE = 'Nearest Jisho additions';
 /** Rank of every addition (SPEC 32.4: treated as a common, mid-frequency word; P = 7 of the SPEC 18 table). */
 export const ADDITION_RANK = 15000;
 
+/**
+ * SPEC 35.8: doubled stems and words that are no dictionary entry but are known. From tools/make-doublings.mjs (jiten.moe
+ * list and Tatoeba sentences, 2026-11-30), every line read by hand: coincidences (いないいない = peekaboo, not 以内;
+ * 馴れ馴れ = part of 馴れ馴れしい; kana readings of names) are left out. にじりにじり: owner's report.
+ */
+export const ATTESTED_DOUBLINGS = new Set([
+  'にじりにじり', '繰り返し繰り返し',
+  'ずっとずっと', 'もっともっと', 'どうぞどうぞ', 'ちんたらちんたら', 'ワンワンワンワン', '何度も何度も', '何回も何回も',
+  '幾晩も幾晩も', '毎年毎年', '結構結構', '長い長い', 'かわいいかわいい',
+]);
+
 export const ADDITIONS = [
   { r: ['くちい'], c: 1, src: 'nj', s: [{ p: ['adj-i'], g: ['full (stomach)', 'satiated', 'sated'] }] },
   { k: ['血判状'], r: ['けっぱんじょう'], c: 1, src: 'nj', s: [{ p: ['n'], g: ['written pledge sealed with blood', 'blood-sealed oath'] }] },

@@ -16,9 +16,14 @@ export const SPACES = { words: ['r', 'k', 'e'], names: ['r', 'k'], wikt: ['r', '
  * SPEC 35.4: key spaces a pack may have (read from keys.json only; older data has none). wikt j: "<written form>\t<reading
  * in hiragana>" of a JMdict word -> the Japanese Wiktionary records holding its definitions (records without other keys).
  */
-export const OPTIONAL_SPACES = { wikt: ['j'] };
-/** SPEC 35.4: at most this many Japanese definitions per word. */
-export const JA_DEFS_MAX = 4;
+export const OPTIONAL_SPACES = { wikt: ['j', 'd'] }; // d: the same for English Wiktionary (SPEC 35.7)
+/**
+ * SPEC 35.7: the text of a definition for "is it the same text?": case, punctuation, spaces and a leading to / a / an / the
+ * do not count.
+ */
+export function normDef(text) {
+  return String(text).normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:to|a|an|the) /, '');
+}
 
 /** Files of one pack in the default layout (used by the worker for progress and by the update downloader). */
 export function packFiles(pack) {
@@ -475,13 +480,16 @@ export class PackStore {
   /**
    * SPEC 35.4: Japanese Wiktionary definitions of a words record: { s: [senses], u: page link } or null. Looked up by
    * (written form, reading) pairs of the record (a record without written form: its readings), never by a reading alone
-   * of a word that has kanji (かき of Japanese Wiktionary is not 柿, 牡蠣 ...). At most JA_DEFS_MAX senses.
+   * of a word that has kanji (かき of Japanese Wiktionary is not 柿, 牡蠣 ...). Every sense (SPEC 35.7).
    */
-  jaDefs(rec) {
-    const ks = this.keySpace('wikt', 'j');
+  jaDefs(rec) { return this.defsOf(rec, 'j'); }
+  /** SPEC 35.7: English Wiktionary definitions of a words record, same shape. */
+  enDefs(rec) { return this.defsOf(rec, 'd'); }
+  defsOf(rec, space) {
+    const ks = this.keySpace('wikt', space);
     if (!ks || !rec || !rec.r) return null;
     const forms = rec.k && rec.k.length ? rec.k : rec.r;
-    const seen = new Set(), glosses = new Set(), s = [];
+    const seen = new Set(), glosses = new Set((rec.s || []).flatMap((x) => [(x.g || []).join('; '), ...(x.g || [])]).map(normDef)), s = [];
     let u = '';
     for (const f of forms) {
       for (const r of rec.r) {
@@ -493,7 +501,7 @@ export class PackStore {
           const w = this.getRecord('wikt', id);
           if (!u && w.u) u = w.u;
           for (const x of w.s || []) {
-            const g = (x.g || []).join('; ');
+            const g = normDef((x.g || []).join('; ')); // dropped only when this very text is already shown on the record
             if (!g || glosses.has(g)) continue;
             glosses.add(g);
             s.push(x);
@@ -501,7 +509,7 @@ export class PackStore {
         }
       }
     }
-    return s.length ? { s: s.slice(0, JA_DEFS_MAX), u } : null;
+    return s.length ? { s, u } : null;
   }
 
   /** Pitch pack (SPEC 25), loaded when the first entry page opens. */

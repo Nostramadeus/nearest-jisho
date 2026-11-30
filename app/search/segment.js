@@ -3,6 +3,7 @@
 import { toHiragana, isKana } from './romaji.js';
 import { deinflect, posBits, isDerivedLabel, redupWordOk, voicedRedup, REDUP, T } from './deinflect.js';
 import { idiomCands } from './idioms.js';
+import { doublingAttested } from './stems.js';
 import { pRank } from './cost.js';
 import { mixedSpans } from './mixed.js';
 
@@ -83,8 +84,11 @@ function deinflectCands(store, pack, s, rule) {
       if (seen.has(id)) continue;
       // any: SPEC 35.2, X of a repeated XX that is a word of its own (ぴくりぴくり; adverbs, sound words ...)
       if (cand.any ? pack !== 'words' || !redupWordOk(store.getRecord(pack, id)) : !posOk(pack, store.getRecord(pack, id), cand.type)) continue;
+      // SPEC 35.8: an unattested doubling (食べ食べ) is never a piece of a split
+      if (cand.via.includes(REDUP) && !doublingAttested(store, store.getRecord(pack, id), s, cand)) continue;
       seen.add(id);
       const c = { pack, id, rule, via: cand.via.join(' + '), base: cand.form };
+      if (cand.any) c.word = true;
       if (cand.suru) c.suru = true;
       out.push(c);
     }
@@ -409,7 +413,7 @@ function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false
       const w = oneKanaFn ? 10 : 10 + pRank(store.rank(best.pack, best.id, ranking)) + EXTRA[best.rule] + (((best.rule === 5 || best.rule === 3) && best.via) || inflected6 ? EXTRA[2] : 0)
         + (best.rule === 1 && laterKanaReading(store, best, s) ? KANA_READING_EXTRA : 0);
       const seg = { kind: 'word', text: s, start: from + k, end: from + k + L, pack: best.pack, id: best.id, rule: best.rule, others: sorted.length - 1, weight: w };
-      if (best.via) { seg.via = best.via; seg.base = best.base; if (best.suru) seg.suru = true; }
+      if (best.via) { seg.via = best.via; seg.base = best.base; if (best.suru) seg.suru = true; if (best.word) seg.word = true; }
       if (best.rule === 5) { seg.base = best.base; seg.cands = sorted; } // SPEC 30: every record of this reading
       else if (L === 1 && sorted.length > 1 && hasKanji(s)) seg.cands = sorted; // SPEC 32.5: suffixAfterNoun
       edges[k].push({ L, w, seg });

@@ -2,6 +2,7 @@
 import { PackStore, SENT, LOAD_ORDER } from './search/packs.js';
 import { search } from './search/engine.js';
 import { findEntry, entryData, addressOrdinal } from './search/entry.js';
+import { idiomSteps } from './search/idioms.js';
 import {
   chooseData, readerFor, versionOf, builtOf, checkUpdates, filesOf, DATA_BASE, BUNDLED_CACHE,
   updateAction, findUpdate, downloadPacks, updateOfferText, updateSignature, allMatch,
@@ -73,7 +74,7 @@ async function start() {
       const onProgress = (f) => post({ type: 'progress', pack: p, pct: Math.floor(f * 100) });
       post({ type: 'progress', pack: p, pct: 0 });
       if (p === SENT) await store.loadSent(onProgress);
-      else { await store.loadPack(p, onProgress); await store.warmAsync(p, pause); } // SPEC 34.14: searches run between slices
+      else { await store.loadPack(p, onProgress); await store.warmAsync(p, pause); if (p === 'words') for (const _ of idiomSteps(store, 300)) await pause(); } // SPEC 34.14: searches run between slices
       loaded[p] = true;
       post({ type: 'loaded', pack: p });
       flushEntries();
@@ -169,12 +170,12 @@ function resolveGroups(res) {
 
 /** SPEC 35.3 / 35.4: records of an expression's parts, and the Japanese definitions of a words record. */
 function resolveExtras(h) {
-  for (const pt of h.parts || []) {
+  for (const pt of [...(h.parts || []), ...(h.stems || [])]) { // stems: SPEC 35.9
     pt.rec = store.getRecord(pt.pack, pt.id);
     const n = addressOrdinal(store, pt.pack, pt.id);
     if (n > 0) pt.n = n;
   }
-  if (h.pack === 'words') { const jx = store.jaDefs(h.rec); if (jx) h.jx = jx; }
+  if (h.pack === 'words') { const jx = store.jaDefs(h.rec); if (jx) h.jx = jx; const ex = store.enDefs(h.rec); if (ex) h.ex = ex; }
 }
 
 function runSearch(m, phase) {

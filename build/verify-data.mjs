@@ -55,7 +55,7 @@ function lookup(P, space, key) {
 }
 
 const expectSpaces = { words: ['r', 'k', 'e'], names: ['r', 'k'], wikt: ['r', 'k', 'e'] };
-const optionalSpaces = { wikt: ['j'] }; // SPEC 35.4: Japanese definitions of JMdict words
+const optionalSpaces = { wikt: ['j', 'd'] }; // SPEC 35.4: Japanese definitions of JMdict words
 const opened = {};
 for (const pack of ['words', 'names', 'wikt']) {
   if (!fs.existsSync(path.join(OUT, `${pack}.dat`))) { fail(`${pack}: missing`); continue; }

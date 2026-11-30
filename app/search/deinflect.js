@@ -77,6 +77,9 @@ const STEM_LABELS = new Set(Object.values(STEM));
 export const isStemLabel = (name) => STEM_LABELS.has(name);
 /** SPEC 35.2: a word typed twice (にじりにじり = 躙る, あえぎあえぎ = 喘ぐ, ぴくりぴくり = ぴくり). */
 export const REDUP = 'repeated form';
+/** SPEC 35.8: note of an attested doubling, and label of one that no dictionary or text of ours has. */
+export const REDUP_NOTE = (base, word = false) => `${word ? '' : 'stem of '}${base} written twice: doing it again and again (a pattern, not a dictionary entry)`;
+export const REDUP_UNKNOWN = (base, word = false) => `Not found in our dictionaries. Possibly ${base}${word ? '' : "'s stem"} written twice (doing it again and again)`;
 /** SPEC 35.6: an idiom typed without its particle を or が (ゴマすって = 胡麻を擂る). */
 export const leftOutLabel = (particle) => `${particle} left out`;
 const LEFT_OUT_RE = /^[をが] left out$/;
@@ -315,7 +318,7 @@ const GE_GUARD = T.N | T.VSN | T.V1 | T.V5;
  * Masu-stem -> dictionary forms (SPEC 35.2): godan i-row -> u-row (にじり -> にじる), ichidan + る (見せ -> 見せる),
  * suru (勉強し -> 勉強する). [{ form, type }]
  */
-function masuBases(x) {
+export function masuBases(x) {
   const last = x.slice(-1), stem = x.slice(0, -1);
   const out = [];
   if (!stem) return out;
@@ -325,7 +328,7 @@ function masuBases(x) {
   return out;
 }
 /** The masu stem of a base form of `type` (inverse of masuBases), or null. */
-function masuOf(base, type) {
+export function masuOf(base, type) {
   if (type & T.V5) {
     const row = GODAN.find((g) => g[0] === base.slice(-1));
     return row ? base.slice(0, -1) + row[1] : null;
@@ -435,7 +438,7 @@ export function viaNote(typed, base, via) {
   if (special) {
     const rest = parts.filter((x) => x !== special);
     const tail = rest.length ? ` (${rest.join(' + ')})` : '';
-    return special === REDUP ? `${typed} is the ${REDUP} of ${base}${tail}` : `${typed} is ${base} with ${special}${tail}`;
+    return special === REDUP ? `${REDUP_NOTE(base)}${tail}` : `${typed} is ${base} with ${special}${tail}`;
   }
   const stem = parts.filter(isStemLabel);
   if (!stem.length) return `${typed} is the ${via} form of ${base}`;

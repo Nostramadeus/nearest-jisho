@@ -4,8 +4,9 @@ import { canon, hasKana, romajiToKana, kanaToRomaji, toHiragana, latinRewrite, i
 import { fold } from './fold.js';
 import { prepareQuery, distance, budget, reasonFor, letterMask, popcount, INF, P_LIMITS, pRank } from './cost.js';
 import { kanaVariants, latinVoicedVariants, KANA_LABEL } from './kanavariants.js';
-import { posBits, viaNote, isDerivedLabel, redupWordOk, voicedRedup, STEM, REDUP, T } from './deinflect.js';
+import { posBits, viaNote, isDerivedLabel, redupWordOk, voicedRedup, STEM, REDUP, REDUP_NOTE, REDUP_UNKNOWN, T } from './deinflect.js';
 import { idiomCands } from './idioms.js';
+import { doublingAttested, stemNouns, ownRecords, stemNounNote, STEM_NOUN } from './stems.js';
 import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, expressionParts, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN } from './segment.js';
 import { mixedNote } from './mixed.js';
 
@@ -398,6 +399,7 @@ function makeReadingComparator(store, ctx) {
   const rankOf = (h) => (h.rank !== undefined ? h.rank : (h.rank = store.rank(h.pack, h.id, ranking)));
   const commonOf = (h) => (h.common !== undefined ? h.common : (h.common = store.isCommon(h.pack, h.id) ? 1 : 0));
   const latin = ctx.kind === 'latin';
+  let hasStem = false; // the group being sorted has a bare-stem hit (SPEC 35.9)
   let rareT0 = false; // the group being sorted has a tier-0 hit without the common flag (set by forGroup)
   // SPEC 21.1 (replaces the LATIN part of study 1.4): what was typed comes first. Blocks:
   // 1 tier-0 common; 2 tier-1 common fold hit (LATIN only: a dropped long vowel is a spelling habit);
@@ -405,9 +407,11 @@ function makeReadingComparator(store, ctx) {
   // variants, promoted) by S; 5 prefix; 6 the remaining near hits by S.
   const blockOf = (h) => {
     if (h.space === 'e') return h.tier === 0 ? 4 : h.tier === 2 ? 5 : 6;
+    if (h.tier === 4) return 7; // SPEC 35.8: unattested doublings last
     if (h.tier === 0) {
       if (!latin) return 1;
-      if (h.via) return 4;
+      if (h.via === STEM_NOUN) return 3.5; // SPEC 35.9: after the own entries, before typo matches
+      if (h.via) return hasStem ? 3.4 : 4; // SPEC 35.9: a deinflected word stays before a bare stem (nayamashi: 悩ましい, 悩ます)
       return commonOf(h) ? 1 : 3;
     }
     // the exception only lifts a common fold hit ABOVE rare exact hits; with no rare exact hit in the group it stays in
@@ -462,6 +466,7 @@ function makeReadingComparator(store, ctx) {
     return tail(a, b);
   };
   cmp.forGroup = (list) => {
+    hasStem = list.some((h) => h.via === STEM_NOUN);
     rareT0 = list.some((h) => h.space !== 'e' && h.tier === 0 && !h.via && !commonOf(h));
     return cmp;
   };
@@ -540,12 +545,17 @@ function deinflectHits(store, ctx, word, hits, shown = word, pack = 'words') {
         if (ok) break;
       }
       if (!ok) continue;
+      if (cand.via.includes(REDUP) && !doublingAttested(store, rec, word, cand)) { // SPEC 35.8: listed last, see addUnattested
+        (ctx.unattested ||= []).push({ pack, id, base: cand.form, typed: shown, word: !!cand.any, extra: cand.via.slice(1).join(' + ') });
+        continue;
+      }
       const hit = {
         // SPEC 35.5: a noun + する reading comes after a verb of the same text (ふかしすぎ: 吹かす before 負荷する)
         pack, id, tier: 0, sub: (cand.via.some(isDerivedLabel) ? 2.5 : 2) + (cand.suru ? 0.25 : 0), cost: 0, via: cand.via.join(' + '), base: cand.form, typed: shown,
         space: 'k', key: cand.form, keyLen: cand.form.length,
       };
       if (cand.suru) hit.suru = true; // SPEC 34.5: the note names 勉強する
+      if (cand.any) hit.word = true; // SPEC 35.8: a word (not a stem) written twice
       put(hits, hit);
     }
   }
@@ -580,6 +590,29 @@ function idiomHits(store, ctx, word, hits, shown = word) {
     put(hits, { pack: 'words', id: c.id, tier: 0, sub: 2.5, cost: 0, via: c.via, base: c.base, typed: shown, space: 'k', key: c.base, keyLen: c.base.length });
   }
 }
+
+/**
+ * SPEC 35.9: verbs whose bare masu stem was typed (ふかし, fukashi, 吹かし -> 吹かす): tier 0, sub 4 (after every own entry,
+ * deinflected, derived and partly-kana hit), before typo matches.
+ */
+function stemHits(store, ctx, word, hits) {
+  if (!word) return;
+  const own = [...hits.values()].filter((h) => h.tier === 0 && !h.via).map((h) => store.getRecord('words', h.id));
+  for (const c of stemNouns(store, word, own, ctx.ranking)) {
+    const old = hits.get(c.id);
+    if (old && old.tier === 0) continue;
+    hits.set(c.id, { pack: 'words', id: c.id, tier: 0, sub: 4, cost: 0, c10: 1, via: STEM_NOUN, base: c.base, typed: word, space: 'k', key: c.base, keyLen: c.base.length });
+  }
+}
+
+/** SPEC 35.8: unattested doublings, tier 4: after every other row; they close no gate and hide no suggestion. */
+function addUnattested(ctx, hits) {
+  for (const u of ctx.unattested || []) {
+    const map = hits[u.pack];
+    if (!map.has(u.id)) map.set(u.id, { pack: u.pack, id: u.id, tier: 4, cost: 0, c10: 99, via: 'unattested doubling', base: u.base, typed: u.typed, word: u.word, extra: u.extra, space: 'k', key: u.base, keyLen: u.base.length });
+  }
+}
+export const UNATTESTED = 'unattested doubling';
 
 // ---------- a word with part typed in kana, SPEC 30 ----------
 
@@ -882,6 +915,7 @@ export function search(store, query, opts = {}) {
     // SPEC 34.7: a word only the Wiktionary pack has is deinflected too, when the words pack has no tier-0 hit
     if (has('wikt') && !hasTier0(hits.words)) deinflectHits(store, ctx, typed, hits.wikt, typed, 'wikt');
     if (!hasTier0(hits.words) && !hasTier0(hits.wikt)) mixedHits(store, ctx, typed, hits.words); // SPEC 30
+    if (!hasTier0(hits.wikt)) stemHits(store, ctx, typed, hits.words); // SPEC 35.9
     if (has('names')) writtenT02(store, ctx, 'names', typed, hits.names, false);
     if (ctx.phase === 'full') {
       for (const p of jaPacks) writtenContains(store, ctx, p, typed, hits[p]);
@@ -919,6 +953,7 @@ export function search(store, query, opts = {}) {
     if (!hasTier0(hits.words) && (isKana || rk.clean)) idiomHits(store, ctx, isKana ? typed : rk.kana, hits.words, isKana ? typed : rk.kana);
     // SPEC 34.7: deinflected to a Wiktionary record when the words pack has no tier-0 hit
     if (has('wikt') && !hasTier0(hits.words) && (isKana || rk.clean)) deinflectHits(store, ctx, isKana ? typed : rk.kana, hits.wikt, isKana ? typed : rk.kana, 'wikt');
+    if (isKana || rk.clean) stemHits(store, ctx, isKana ? typed : rk.kana, hits.words); // SPEC 35.9
     for (const p of jaPacks) markSearchOnly(store, hits[p]); // SPEC 34.17
     if (ctx.phase === 'full') {
       const len = c.length;
@@ -982,6 +1017,7 @@ export function search(store, query, opts = {}) {
     if (kind === 'latin') en = englishSide(store, ctx, typed, jaPacks);
   }
 
+  addUnattested(ctx, hits); // SPEC 35.8
   // ---- groups ----
   const cmp = makeComparator(store, ctx);
   const readingCmp = kind === 'kanji' ? cmp : makeReadingComparator(store, ctx);
@@ -996,6 +1032,12 @@ export function search(store, query, opts = {}) {
     for (const h of results) {
       h.hl = highlight(store, h, ctx);
       if (h.via === 'mixed') h.note = mixedNote(h.typed, h.base); // SPEC 30
+      else if (h.via === STEM_NOUN || h.via === UNATTESTED || String(h.via).startsWith(REDUP)) { // SPEC 35.8, 35.9
+        const rec = store.getRecord(h.pack, h.id);
+        const hd = (rec.k || []).includes(h.base) ? h.base : ((rec.k || [])[0] || h.base);
+        const extra = h.via === UNATTESTED ? h.extra : String(h.via).split(' + ').slice(1).join(' + ');
+        h.note = (h.via === STEM_NOUN ? stemNounNote(hd) : h.via === UNATTESTED ? REDUP_UNKNOWN(hd, h.word) : REDUP_NOTE(hd, h.word)) + (h.via !== STEM_NOUN && extra ? ` (${extra})` : '');
+      }
       else if (h.via && h.via !== 'contains') {
         const rec = store.getRecord(h.pack, h.id);
         const head = (rec.k || []).includes(h.base) ? h.base : ((rec.k || [])[0] || h.base);
@@ -1049,6 +1091,10 @@ export function search(store, query, opts = {}) {
   out.typed = typed;
   // SPEC 21.3: no chips (and no yellow bar) for KANJI queries
   out.suggestions = kind === 'kanji' ? [] : suggestionsOf(store, ctx, hits, jaPacks, en, kind);
+  // SPEC 35.10: the whole query is a derived word (ふかしすぎ = 吹かす + -sugi): only close suggestions stay in the bar
+  if ([...hits.words.values()].some((h) => h.tier === 0 && h.via && String(h.via).split(' + ').some(isDerivedLabel))) {
+    out.suggestions = out.suggestions.filter((x) => x.S !== null && x.S <= LATIN_TEXT_MAX_S);
+  }
   // SPEC 17.1: "Words in this text" first, for kana / kanji queries without a tier-0 hit (phase full only)
   if (ctx.phase === 'full' && kind !== 'latin' && !hasTier0(hits.words) && !hasTier0(hits.wikt)) {
     const n = Array.from(typed).length;
@@ -1226,6 +1272,30 @@ function labelOf(h, isKana) {
 
 export const LATIN_TEXT_MIN_KANA = 4;
 export const LATIN_TEXT_MAX_S = 12;
+const LATIN_ONE_KANA = new Set(Array.from('はがをにへでともの' + 'かよねや'));
+/**
+ * SPEC 35.10: a romaji split must look like Japanese: at least one content word; every content word of 2 or more kana and
+ * not only a name, rank up to LATIN_WORD_MAX_RANK; at least one function word or inflected word; a one-kana piece only a real particle, never two of them in a row (taberitaberi: た/べ/り/た/べ/り is out).
+ */
+export const LATIN_WORD_MAX_RANK = 20000;
+function latinSplitOk(store, ctx, tg) {
+  let grammar = false; // a function word or an inflected word: two bare words in a row are mostly chance (kumufuma)
+  let content = 0, lastOne = true; // true: a split does not start with a one-kana particle (の/まり/の/まり)
+  for (const x of tg.segments) {
+    if (x.kind !== 'word') continue;
+    const h = tg.results[x.item];
+    const one = Array.from(x.text).length === 1;
+    if (one && (!LATIN_ONE_KANA.has(x.text) || lastOne)) return false;
+    lastOne = one;
+    if (one || h.fn || h.via) grammar = true;
+    if (one || h.fn) continue;
+    if (h.pack === 'names') return false;
+    // a rare word in a romaji split is nearly always chance (an attested doubling is not: にじりにじり)
+    if (store.rank(h.pack, h.id, ctx.ranking) > LATIN_WORD_MAX_RANK && !String(h.via || '').startsWith(REDUP)) return false;
+    content++;
+  }
+  return content > 0 && grammar;
+}
 function latinTextGroup(store, ctx, typed, hits, en, suggestions) {
   const rk = romajiToKana(typed.toLowerCase().replace(/\s+/g, ''));
   if (!rk.clean || Array.from(rk.kana).length < LATIN_TEXT_MIN_KANA) return null;
@@ -1235,7 +1305,7 @@ function latinTextGroup(store, ctx, typed, hits, en, suggestions) {
   if ((suggestions || []).some((x) => x.side === 'ja' && x.S !== null && x.S <= LATIN_TEXT_MAX_S)) return null;
   const tg = textGroup(store, ctx, rk.kana);
   if (!tg || tg.wordCount < 2 || tg.segments.some((x) => x.kind === 'unknown')) return null;
-  return tg;
+  return latinSplitOk(store, ctx, tg) ? tg : null;
 }
 
 // ---------- SPEC 35.3: the words inside a multi-word expression ----------
@@ -1324,13 +1394,18 @@ function textGroup(store, ctx, typed, readings = []) {
     if (seg.via) {
       r.base = seg.base;
       const head = (rec.k || []).includes(seg.base) ? seg.base : ((rec.k || [])[0] || seg.base);
-      r.note = viaNote(seg.text, head + (seg.suru ? 'する' : ''), seg.via);
+      r.note = String(seg.via).startsWith(REDUP) && seg.word ? REDUP_NOTE(head, true) : viaNote(seg.text, head + (seg.suru ? 'する' : ''), seg.via);
     } else if (seg.rule === 5) { // SPEC 30
       r.base = seg.base;
       r.via = 'mixed';
       r.note = mixedNote(seg.text, seg.base);
     }
     if (seg.counter) r.note = COUNTER_NOTE; // SPEC 34.21: number + counter
+    // SPEC 35.9: a piece that is also a bare verb stem: the verbs are listed under its other entries (the split stays)
+    if (seg.rule === 1 && seg.pack === 'words' && !seg.counter && !r.fn) {
+      const st = stemNouns(store, seg.text, ownRecords(store, seg.text), ctx.ranking).filter((x) => x.id !== seg.id);
+      if (st.length) { r.stems = st.map((x) => ({ pack: 'words', id: x.id, text: x.base })); r.others += st.length; }
+    }
     const parts = partsFor(store, ctx, { pack: seg.pack, id: seg.id, hl: null }); // SPEC 35.3
     if (parts) r.parts = parts;
     return r;

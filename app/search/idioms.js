@@ -31,9 +31,15 @@ const cache = new WeakMap(); // words key space k -> Map(key without particle, i
 export function idiomIndex(store) {
   const ks = store.keySpace('words', 'k');
   if (!ks) return null;
-  let ix = cache.get(ks);
-  if (ix) return ix;
-  ix = new Map();
+  if (!cache.has(ks)) for (const _ of idiomSteps(store)) { /* run to the end */ }
+  return cache.get(ks);
+}
+/** SPEC 35.10: the index in slices of `slice` records, so that the worker's warm-up leaves room for searches. */
+export function* idiomSteps(store, slice = Infinity) {
+  const ks = store.keySpace('words', 'k');
+  if (!ks || cache.has(ks)) return;
+  const ix = new Map();
+  let done = 0;
   const ids = new Set();
   // only keys with a kanji right before or after the particle (胡麻を擂る, 気がつく): a kana word with が / を inside
   // (ありがとう, ながい) is no idiom, and the record of an idiom is found through its written form
@@ -46,6 +52,7 @@ export function idiomIndex(store) {
     }
   }
   for (const id of ids) {
+    if (++done % slice === 0) { yield; if (cache.has(ks)) return; }
     const rec = store.getRecord('words', id);
     if (!posFits(rec, PRED_BITS)) continue;
     const forms = [...(rec.k || []), ...(rec.h || []), ...(rec.r || [])];
@@ -72,7 +79,6 @@ export function idiomIndex(store) {
     }
   }
   cache.set(ks, ix);
-  return ix;
 }
 
 /**

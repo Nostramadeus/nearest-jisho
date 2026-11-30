@@ -1219,7 +1219,7 @@ deinflected hit), in the text splitter it never wins over a true match (`isDeriv
 ### 35.2 A word typed twice
 - XX with X of 2 or more characters: X is a verb masu stem (にじりにじり = 躙る, あえぎあえぎ = 喘ぐ), or X is itself a word
   whose part of speech is an adverb, a sound word (on-mim), an interjection or an adjective (ぴくりぴくり = ピクリ). X + an
-  inflected X (巡り巡って = 巡る, te-form). Label `repeated form`; note `にじりにじり is the repeated form of 躙る`.
+  inflected X (巡り巡って = 巡る, te-form). Narrowed by 35.8: only attested doublings count.
 - Not offered: when the text is a word of its own (カリカリ, 時々); when XX with the second X voiced is a word
   (ときとき, tokitoki = 時々 typed without voicing: never 解く); a repeated noun (時 + 時) is never a repeated form.
 - A word with its own entry wins: あえぎあえぎ lists 喘ぎ喘ぎ (JMdict has it).
@@ -1252,9 +1252,9 @@ deinflected hit), in the text splitter it never wins over a true match (`isDeriv
   its senses name in brackets (（くさ）), else the form's only JMdict record; exactly one record must fit; an entry whose
   readings come from its senses (角: （つの）, （かど）) gives one record per reading. A kana form only for JMdict words
   without a written form, and never when the entry has a kanji form (かき is not 柿, 牡蠣). Senses: no form-of / alt-of
-  stubs, no repeated parent gloss, at most 4. Name entries (角 = すみ, a surname) are left out.
+  stubs, no repeated parent gloss. Name entries (角 = すみ, a surname) are left out. (Matching and limits: see 35.7.)
 - App: `PackStore.jaDefs(rec)` looks up the record's (written form, reading) pairs (a record without written form: its
-  readings) and returns at most 4 senses. Older data without space j: nothing shown.
+  readings) and returns every sense (35.7). Older data without space j: nothing shown.
 - Display: block `Japanese definitions` with the tag `Japanese Wiktionary` and the page link, after the senses of the
   card: open when every JMdict sense is restricted (a field tag such as kabuki, Buddh, sumo, or arch / obs / hist / obsc
   / rare); else behind the toggle `Japanese definitions (N)`. Always open on the entry page (section after Meanings and
@@ -1269,7 +1269,7 @@ deinflected hit), in the text splitter it never wins over a true match (`isDeriv
   負荷する; search sub + 0.25, splitter choice).
 - Romaji (spaced or not) goes through the text splitter in phase full when: it converts cleanly to kana of 4 or more kana;
   no tier-0 / tier-1 Japanese hit; no English hit at all (a hit of an English correction counts: seperate); no Japanese
-  suggestion with S <= 12; the split has 2 or more words and no unknown piece. The group comes first; the chips stay.
+  suggestion with S <= 12; the split has 2 or more words and no unknown piece; narrowed by 35.10. The group comes first.
   tasuketekure / tasukete kure -> たすけて / くれ. Replaces "never LATIN" of 17.1.
 
 ### 35.6 An idiom typed without を or が
@@ -1283,3 +1283,43 @@ deinflected hit), in the text splitter it never wins over a true match (`isDeriv
   `ゴマすって is 胡麻を擂る with を left out (te-form)`. 手焼いた = 手を焼く.
 - 風邪ひいた lists 風邪ひく (JMdict has the particle-less form as its own entry, which wins).
 - Code: `app/search/idioms.js`.
+
+### 35.7 No definition is thrown away (added 2026-11-30, owner: "we shouldn't throw away definitions to avoid duplicates")
+- English Wiktionary entries of words JMdict has were still dropped, and round 1 capped Japanese definitions at 4 (6 for
+  Wiktionary records). Now: English entries are attached like the Japanese ones (wikt key space `d`); no cap anywhere.
+- A definition is left out of the display only when its text is already shown on that record (`normDef`: case,
+  punctuation, spaces and a leading to / a / an / the do not count). The data keeps it.
+- Every JMdict record that shares a written form and a reading gets the definitions. An entry with no reading goes to a
+  written form only when one record has it; a kana entry without a kanji form only to a word without one, or to the only
+  record with that kana. Senses that fit no record (かき: 柿, 牡蠣 or 垣?) become searchable Wiktionary records.
+- Still left out: form-of, alt-of and one-sentence "see ..." stubs, name entries, kanji-page entries, romanizations.
+- Fixed from round 1: a kana bracket at the start of a sense was always cut off as a reading; now only when the entry
+  lists that reading (（まれ） stays). A definition that only ENDS in "を参照。" is no stub.
+- Display: toggle `More English definitions (Wiktionary) (N)` before the Japanese one; same open / closed rules.
+- Size (mini PC, words pack of 2026-11-14, both Wiktionaries, old code f52e3d2 against new): wikt 142,754 -> 217,137
+  records, +15.56 MB raw, 9.09 -> 12.93 MB gzip (+3.84 MB). 39,856 words get English definitions (60,229 senses), 68,675
+  Japanese ones (110,263 senses); 7,391 entries fit no record and are records of their own.
+
+### 35.8 Doublings are never invented (added 2026-11-30, owner: "you can't just invent doublings")
+- A doubled stem or word counts only when attested: its own entry, a dictionary key in a spelling with kanji, or the list
+  `ATTESTED_DOUBLINGS` (`additions.js`). Note: `stem of 躙る written twice: doing it again and again (a pattern, not a
+  dictionary entry)` (a doubled word: `ずっと written twice: ...`).
+- The list is made with `tools/make-doublings.mjs` (jiten.moe list, Tatoeba sentences of the sent pack) and read by hand:
+  28 hits, 13 kept, plus にじりにじり. A blind check would certify chance: いないいない (peekaboo) as 以内, おきおき as 起きる.
+- Not attested: tier 4, the last row, never a piece of a split, closes no gate, hides no suggestion: `Not found in our
+  dictionaries. Possibly 食べる's stem written twice (doing it again and again)`. ぴくりぴくり is one.
+
+### 35.9 A bare verb stem used as a noun (added 2026-11-30)
+- The masu stem of a verb (v1, v5, vs-i / vs-s), 2 or more kana, in kana or kanji spelling: ふかし, fukashi, 吹かし -> 吹かす ...;
+  note `stem of 吹かす, used as a noun`. After the own entries and the deinflected words of the typed text, before names and
+  typo matches. Left out: a base one of whose verbs has its stem noun shown (飲み, 読み, 貸し, 放し); 1-kana stems; nouns
+  that only take する.
+- In a text the chosen split and its choice stay; the verbs stand as rows above "N other entries" and count in N.
+
+### 35.10 Romaji split and did-you-mean bar (added 2026-11-30)
+- The romaji split of 35.5 is shown only when: at least one content word; every content word has 2 or more kana, is not
+  only a name, and has rank up to 20,000 (an attested doubling is exempt); at least one function word or inflected word;
+  a one-kana piece is one of は が を に へ で と も の か よ ね や, is not the first piece and never follows another one.
+- When the query itself is a derived word (stem suffix, attested doubling, particle left out), the "Did you mean" bar keeps
+  only suggestions with S <= 12 (fukashisugi, shiange: no bar).
+- The idiom index (35.6) is built in warm-up slices in the worker.

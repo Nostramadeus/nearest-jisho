@@ -14,6 +14,10 @@ import { deinflectAll } from '../app/search/segment.js';
 import { entryData } from '../app/search/entry.js';
 import { cardHtml, entryHtml, jaDefsHtml, partsHtml, onlyRestrictedSenses, PARTS_HEAD, JA_DEFS } from '../app/render.js';
 import { jaCandidate, resolveJaDefs } from '../build/lib/packs.mjs';
+import { stemNouns, ownRecords, doublingAttested } from '../app/search/stems.js';
+import { ATTESTED_DOUBLINGS } from '../app/search/additions.js';
+import { normDef } from '../app/search/packs.js';
+import { enDefsHtml, stemRowHtml, suggestionBarHtml, EN_DEFS } from '../app/render.js';
 import { toHiragana } from '../app/search/romaji.js';
 
 const N = (p, g, extra = {}) => ({ p, g, ...extra });
@@ -119,14 +123,13 @@ test('35.2 repeated forms: にじりにじり = 躙る; 巡り巡って; ぴく�
   assert.ok(deinflect('巡り巡って').some((c) => c.form === '巡る' && c.via.join(' + ') === `${REDUP} + te-form`));
   assert.ok(!deinflect('みみ').some((c) => c.via.includes(REDUP)), 'a 1-kana X is never repeated');
   assert.equal(voicedRedup('ときとき'), 'ときどき');
-  assert.equal(viaNote('巡り巡って', '巡る', `${REDUP} + te-form`), '巡り巡って is the repeated form of 巡る (te-form)');
+  assert.equal(viaNote('巡り巡って', '巡る', `${REDUP} + te-form`), 'stem of 巡る written twice: doing it again and again (a pattern, not a dictionary entry) (te-form)');
   for (const q of ['にじりにじり', 'nijirinijiri']) {
     const h = first(full(q));
     assert.equal(head(h), '躙る', q);
     assert.equal(h.via, REDUP, q);
   }
   assert.deepEqual(split('にじりにじりと後ずさる').map((x) => x.text), ['にじりにじり', 'と', '後ずさる']);
-  assert.equal(head(first(full('ぴくりぴくり'))), 'ピクリ');
   const k = full('カリカリ');
   assert.equal(head(first(k)), 'カリカリ');
   assert.ok(!wordsG(k).results.some((h) => h.via === REDUP), 'no 借りる / 刈る');
@@ -183,12 +186,12 @@ test('35.4 a sense JMdict lacks (additions append) and the Japanese Wiktionary d
 
 test('35.4 build: Japanese Wiktionary entries matched to JMdict records by (written form, reading)', () => {
   const formIndex = new Map([
-    ['荒事', [{ r: ['あらごと'], kanaOnly: false }]],
-    ['あらごと', [{ r: ['あらごと'], kanaOnly: false }]],
-    ['上がる', [{ r: ['あがる'], kanaOnly: false }]],
-    ['角', [{ r: ['かど'], kanaOnly: false }, { r: ['つの'], kanaOnly: false }]],
-    ['思案', [{ r: ['しあん'], kanaOnly: false }]],
-    ['かき', [{ r: ['かき'], kanaOnly: false }]],
+    ['荒事', [{ k0: '荒事', r: ['あらごと'], kanaOnly: false }]],
+    ['あらごと', [{ k0: '荒事', r: ['あらごと'], kanaOnly: false }]],
+    ['上がる', [{ k0: '上がる', r: ['あがる'], kanaOnly: false }]],
+    ['角', [{ k0: '角', r: ['かど'], kanaOnly: false }, { k0: '角', r: ['つの'], kanaOnly: false }]],
+    ['思案', [{ k0: '思案', r: ['しあん'], kanaOnly: false }]],
+    ['かき', [{ k0: '柿', r: ['かき'], kanaOnly: false }, { k0: '牡蠣', r: ['かき'], kanaOnly: false }]],
   ]);
   const cand = (e, readings = []) => jaCandidate(e, readings, toHiragana);
   const arag = cand({ word: 'あらごと', pos: 'noun', forms: [{ form: '荒事', tags: ['kanji'] }], senses: [{ glosses: ['誇張された派手な演出。'], raw_tags: ['歌舞伎'] }, { glosses: ['荒々しい行為。'] }] }, ['あらごと']);
@@ -196,12 +199,13 @@ test('35.4 build: Japanese Wiktionary entries matched to JMdict records by (writ
   assert.equal(stub, null, 'a form-of stub is no candidate');
   const agaru = cand({ word: 'あがる', pos: 'verb', senses: [{ glosses: ['高い位置に移動する。'] }, { glosses: ['高い位置に移動する。', '【挙がる】挙手する。'] }] }, ['あがる']);
   assert.deepEqual(agaru.senses.map((x) => x.g), [['高い位置に移動する。'], ['【挙がる】挙手する。']], 'a sub-sense loses the parent gloss it repeats');
-  const kado = cand({ word: '角', pos: 'noun', forms: [{ form: 'かど', tags: ['transliteration', 'kun'] }], senses: [{ glosses: ['（つの）動物の頭部のもの。'] }, { glosses: ['（かど）ものの尖ったところ。'] }, { glosses: ['道の曲がったところ。'] }] });
+  const kado = cand({ word: '角', pos: 'noun', forms: [{ form: 'かど', tags: ['transliteration', 'kun'] }, { form: 'つの', tags: ['transliteration', 'kun'] }], senses: [{ glosses: ['（つの）動物の頭部のもの。'] }, { glosses: ['（かど）ものの尖ったところ。'] }, { glosses: ['道の曲がったところ。'] }] });
   const shian = cand({ word: '思案', pos: 'noun', senses: [{ glosses: ['あれこれと考えること。'] }] });
   const kaki = cand({ word: 'かき', pos: 'noun', senses: [{ glosses: ['果樹の一種。'] }] }, ['かき']);
   const name = cand({ word: '角', pos: 'name', senses: [{ glosses: ['（すみ）日本人の姓の一つ。'] }] });
   assert.equal(name, null, 'a name entry is no candidate');
-  const out = resolveJaDefs([arag, agaru, kado, shian, kaki], [['上がる', 'あがる']], formIndex);
+  const { out, rest } = resolveJaDefs([arag, agaru, kado, shian, kaki], [['上がる', 'あがる']], formIndex);
+  assert.deepEqual(rest.map(([c, s]) => [c.word, s.map((x) => x.g[0])]), [['かき', ['果樹の一種。']]], 'what fits no record is kept, not dropped');
   const byKey = new Map(out.flatMap(([rec, keys]) => keys.j.map((k) => [k, rec.s.map((x) => x.g.join(' / '))])));
   assert.deepEqual(byKey.get('荒事\tあらごと'), ['誇張された派手な演出。', '荒々しい行為。']);
   assert.ok(!byKey.has('あらごと\tあらごと'), 'no kana-only key for an entry with a kanji form');
@@ -253,4 +257,59 @@ test('35.6 particle left out: only を / が, a kana noun part of 2 or more kana
   assert.deepEqual(split('きつく叱る').map((x) => [x.text, head(x)]), [['きつく', 'きつい'], ['叱る', '叱る']]);
   assert.equal(head(first(full('気付く'))), '気が付く', 'a kanji noun part of 1 kanji is fine');
   assert.ok(!first(full('手焼いた')).via.includes('に'));
+});
+
+test('35.7 nothing is thrown away: English definitions, no cap, only the same text is dropped', () => {
+  const ix = new Map([['角', [{ k0: '角', r: ['かど'], kanaOnly: false }]]]);
+  const many = Array.from({ length: 9 }, (_, i) => ({ glosses: ['sense ' + i] }));
+  const c = jaCandidate({ word: '角', pos: 'noun', senses: [...many, { glosses: ['x'], alt_of: [{ word: 'y' }] }] }, ['かど'], toHiragana, 'we');
+  assert.equal(c.senses.length, 9);
+  const { out } = resolveJaDefs([c], [], ix);
+  assert.deepEqual(out[0][1], { d: ['角\tかど'] });
+  assert.equal(out[0][0].s.length, 9);
+  // a kana bracket that is no reading of the entry is text; a definition that ends in "see ..." is no stub
+  const m = jaCandidate({ word: '角', pos: 'noun', senses: [{ glosses: ['（まれ）尖ったところ。'] }, { glosses: ['尖った部分。詳しくは角度を参照。'] }, { glosses: ['角度を参照。'] }] }, ['かど'], toHiragana);
+  assert.deepEqual(m.senses.map((x) => x.g[0]), ['（まれ）尖ったところ。', '尖った部分。詳しくは角度を参照。']);
+  assert.equal(normDef('To eat!'), normDef('eat'));
+  assert.notEqual(normDef('to eat'), normDef('to eat up'));
+  const rec = { k: ['角'], r: ['かど'], s: [{ p: ['n'], g: ['corner'] }] };
+  assert.match(enDefsHtml(rec, { s: [{ g: ['a corner of a desk'] }], u: '' }), new RegExp('data-act="jadefs" aria-expanded="false">' + EN_DEFS.replace(/[()]/g, '.') + ' \\(1\\)</button><div class="jadefs" hidden>'));
+});
+
+test('35.8 a doubling is never invented: tier 0 only when attested', () => {
+  assert.ok(ATTESTED_DOUBLINGS.has('にじりにじり'));
+  const eat = WORDS.findIndex((x) => x[0].k && x[0].k[0] === '借りる');
+  assert.ok(!doublingAttested(store, store.getRecord('words', eat), 'かりかり', { type: T.V1 }));
+  for (const q of ['たすけたすけ', 'tasuketasuke', '助け助け']) {
+    const r = full(q);
+    const list = wordsG(r).results;
+    const h = list[list.length - 1];
+    assert.equal(head(h), '助ける', q);
+    assert.equal(h.tier, 4, q);
+    assert.equal(h.note, "Not found in our dictionaries. Possibly 助ける's stem written twice (doing it again and again)", q);
+    assert.ok(!r.groups.some((g) => g.id === 'text' && g.segments.some((x) => x.text === q)), q);
+  }
+  const p = wordsG(full('ぴくりぴくり')).results;
+  assert.equal(p[p.length - 1].tier, 4, 'a sound word twice: not attested either');
+});
+
+test('35.9 a bare verb stem is listed after the own entries; the chosen split never changes', () => {
+  const r = wordsG(full('ふかし')).results;
+  assert.deepEqual(r.slice(0, 2).map(head), ['不可視', '吹かす']);
+  assert.equal(r[1].note, 'stem of 吹かす, used as a noun');
+  assert.equal(head(wordsG(full('fukashi')).results[1]), '吹かす');
+  assert.equal(head(wordsG(full('吹かし')).results[0]), '吹かす');
+  const g = full('ふかしの達人').groups[0];
+  assert.equal(g.id, 'text');
+  const it = g.results.find((x) => x.segment === 'ふかし');
+  assert.equal(head(it), '不可視');
+  assert.deepEqual(it.stems.map((x) => x.id), [9]);
+  assert.match(stemRowHtml({ ...it.stems[0], rec: store.getRecord('words', 9) }), /<span class="seg" lang="ja">吹かす<\/span>/);
+  assert.deepEqual(stemNouns(store, 'み', ownRecords(store, 'み')), [], 'a 1-kana stem is out');
+});
+
+test('35.10 romaji split: never in crumbs; a derived word closes the did-you-mean bar', () => {
+  for (const q of ['tonitoni', 'hanihani', 'niwoniwo']) assert.ok(!full(q).groups.some((g) => g.id === 'text'), q);
+  assert.equal(full('tasuketekure').groups[0].id, 'text');
+  assert.equal(suggestionBarHtml(full('fukashisugi')), '');
 });

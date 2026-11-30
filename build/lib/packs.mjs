@@ -346,14 +346,13 @@ export function jmdictPairs(toHiragana, dir = OUT) {
 }
 
 /** SPEC 35.4: Japanese Wiktionary senses that only point to another entry (kanji spelling of, see ...). */
-export const JA_STUB_RE = /(漢字|旧字体|新字体|異体字|異|別|かな|仮名|ひらがな|平仮名|カタカナ|片仮名|ローマ字)表記。?$|を(参照|見よ)。?$|の(誤記|誤字|俗字|略字)。?$/;
-export const JA_DEFS_MAX = 4;
+export const JA_STUB_RE = /^[^。]*(?:(漢字|旧字体|新字体|異体字|異|別|かな|仮名|ひらがな|平仮名|カタカナ|片仮名|ローマ字)表記|を(参照|見よ)|の(誤記|誤字|俗字|略字))。?$/;
 /** A sense that starts with its reading in brackets: （くさ）草本植物の総称 -> [readings], rest. */
 const READING_PREFIX_RE = /^[（(]([ぁ-ゖァ-ヺー・、,]+)[）)]\s*/u;
 
 /**
- * SPEC 35.4: written form -> the JMdict records that have it: [{ r: [readings in hiragana], kanaOnly }], read back from
- * words.dat / words.off (forms k, r and h; a kana form names only records without a written form as kanaOnly).
+ * SPEC 35.7: written form -> the JMdict records that have it: [{ k0, r: [readings in hiragana], kanaOnly }], read back from
+ * words.dat / words.off (forms k, r and h). k0 = first written form ('' without one).
  */
 export function jmdictFormIndex(toHiragana, dir = OUT) {
   const dat = fs.readFileSync(path.join(dir, 'words.dat'));
@@ -365,7 +364,8 @@ export function jmdictFormIndex(toHiragana, dir = OUT) {
     const rec = JSON.parse(td.decode(dat.subarray(off[i], off[i + 1])));
     const r = uniq((rec.r || []).map((x) => toHiragana(nfkc(x))));
     if (!r.length) continue;
-    const item = { r, kanaOnly: !(rec.k && rec.k.length) };
+    const k0 = rec.k && rec.k.length ? nfkc(rec.k[0]) : '';
+    const item = { k0, r, kanaOnly: !k0, i };
     for (const f of uniq([...(rec.k || []), ...(rec.h || []), ...(rec.r || [])].map(nfkc))) {
       let list = index.get(f);
       if (!list) index.set(f, (list = []));
@@ -375,28 +375,36 @@ export function jmdictFormIndex(toHiragana, dir = OUT) {
   return index;
 }
 
+const NO_CANDIDATE_POS = ['character', 'romanization', 'soft-redirect', 'name', 'proper noun']; // 角 (すみ) the surname
 /**
- * SPEC 35.4: one Japanese Wiktionary entry as a candidate for the definitions of a JMdict word (before matching):
- * { word, readings (hiragana), kanjiForms, senses: [{ g, m?, rd? }], u } or null. Senses: no form-of / alt-of stubs
- * (JA_STUB_RE); rd = the readings a sense names in brackets at its start (the brackets are cut off); a sub-sense loses the
- * parent gloss it repeats. No reading of its own (only on / kun readings): the readings the senses name.
+ * SPEC 35.4 / 35.7: one Wiktionary entry (Japanese: src 'wj', English: src 'we') whose word JMdict has, as a candidate for
+ * definitions of the JMdict record: { src, word, pos, readings (hiragana), kana (readings as written), kanjiForms, senses:
+ * [{ g, m?, rd? }], u, fromSenses } or null. Senses: no form-of / alt-of stubs; rd = the readings a sense names in
+ * brackets at its start (cut off); a sub-sense loses the parent gloss it repeats. Every other sense is kept: no cap.
  */
-export function jaCandidate(e, readings, toHiragana) {
-  if (['character', 'symbol', 'romanization', 'name', 'proper noun'].includes(e.pos)) return null; // 角 (すみ) the surname
+export function jaCandidate(e, readings, toHiragana, src = 'wj') {
+  if (NO_CANDIDATE_POS.includes(e.pos)) return null;
   const tags = e.tags || [];
   if (tags.includes('form-of') || tags.includes('alt-of')) return null;
   const senses = [];
-  let parent = null; // a sub-sense repeats its parent's gloss first (軍配団扇の略。 / 相撲の勝敗の判定。): cut it off
+  // a bracket at the start of a sense is a reading only when the entry lists that reading (（まれ）is text and stays)
+  const listed = new Set([e.word, ...readings, ...(e.forms || []).map((f) => f.form || '')].map((x) => toHiragana(nfkc(x))).filter(isKanaStr));
+  let parent = null, parentRd = null; // a sub-sense repeats its parent's gloss first (軍配団扇の略。 / 相撲の勝敗の判定。): cut it off
   for (const x of e.senses || []) {
     const st = x.tags || [];
-    if (x.form_of || x.alt_of || st.includes('form-of') || st.includes('alt-of') || st.includes('no-gloss')) continue;
+    if (x.form_of || x.alt_of || st.includes('form-of') || st.includes('alt-of') || st.includes('no-gloss') || st.includes('romanization')) continue;
     let g = (x.glosses || []).filter(Boolean);
-    if (!g.length || g.some((t) => JA_STUB_RE.test(t))) continue;
-    if (g.length > 1 && g[0] === parent) g = g.slice(1);
-    else parent = g[0];
+    if (!g.length || (src === 'wj' && JA_STUB_RE.test(g[g.length - 1]))) continue;
     const o = {};
-    const m0 = READING_PREFIX_RE.exec(g[0]);
-    if (m0) { o.rd = m0[1].split(/[・、,]/).filter(Boolean).map((t) => toHiragana(t)); g = [g[0].slice(m0[0].length), ...g.slice(1)].filter(Boolean); }
+    if (g.length > 1 && g[0] === parent) { g = g.slice(1); if (parentRd) o.rd = parentRd; }
+    else { parent = g[0]; parentRd = null; }
+    const m0 = src === 'wj' ? READING_PREFIX_RE.exec(g[0]) : null;
+    const rd = m0 ? m0[1].split(/[・、,]/).filter(Boolean).map((t) => toHiragana(t)).filter((t) => listed.has(t)) : [];
+    if (rd.length) {
+      o.rd = rd;
+      if (g[0] === parent) parentRd = o.rd;
+      g = [g[0].slice(m0[0].length), ...g.slice(1)].filter(Boolean);
+    }
     if (!g.length) continue;
     o.g = g;
     const m = displayLabels(x);
@@ -413,65 +421,63 @@ export function jaCandidate(e, readings, toHiragana) {
     for (const x of senses) { if (x.rd) last = x.rd; else if (last) x.rd = last; }
   }
   return {
-    word: nfkc(e.word),
-    readings: own,
-    fromSenses,
+    src, word: nfkc(e.word), pos: e.pos, readings: own, kana: uniq(readings), fromSenses,
     kanjiForms: uniq((e.forms || []).filter((f) => (f.tags || []).includes('kanji') && f.form).map((f) => nfkc(f.form))),
     senses,
-    u: `https://ja.wiktionary.org/wiki/${urlPart(e.word)}`,
+    u: src === 'we' ? `https://en.wiktionary.org/wiki/${urlPart(e.word)}#Japanese` : `https://ja.wiktionary.org/wiki/${urlPart(e.word)}`,
   };
 }
 
 /**
- * SPEC 35.4: match the candidates to JMdict records. Written forms of a candidate: its headword, its forms tagged kanji,
- * and for a kana headword that has only ONE candidate entry, the kanji spellings whose "kanji spelling of" stub points to
- * it (上がる -> あがる). For each written form W, the JMdict records with W (for a kana W: only records without a written
- * form, and only when the candidate has no kanji form): the candidate has no reading -> W must have exactly one record;
- * else exactly one record must share a reading with it. Key "W\t<that reading>". A sense that names its reading in
- * brackets is kept only when that reading is a key reading. An entry whose readings come only from its senses (角:
- * （つの）..., （かど）...) gives one record per JMdict record of W, each with the senses of its readings. At most
- * JA_DEFS_MAX senses per record. Returns [[record, { j: keys }]].
+ * SPEC 35.7: attach the candidates to JMdict records; nothing is thrown away. Written forms of a candidate: its headword,
+ * its forms tagged kanji, and for a kana headword with only ONE entry the kanji spellings whose "kanji spelling of" stub
+ * points to it (上がる -> あがる). For each form W: every JMdict record that has W and shares a reading (no reading: only
+ * when W has one record). A kana W: records without a written form; none: the only record with that kana (and one entry);
+ * and not at all when the candidate has a kanji form. Key "<written form>\t<reading>". A sense that names its reading in
+ * brackets goes to the records with that reading. Senses that fit no record come back in `rest`: they are written as
+ * searchable Wiktionary records. Returns { out: [[record, { j or d: keys }]], rest: [[candidate, senses]] }.
  */
 export function resolveJaDefs(cands, stubs, formIndex) {
   const perWord = new Map();
   for (const c of cands) perWord.set(c.word, (perWord.get(c.word) || 0) + 1);
   const stubOf = new Map(); // kana word -> kanji spellings
   for (const [kanji, kana] of stubs) { let s = stubOf.get(kana); if (!s) stubOf.set(kana, (s = new Set())); s.add(kanji); }
-  const out = [];
+  const out = [], rest = [];
   for (const c of cands) {
+    const space = c.src === 'we' ? 'd' : 'j';
     const written = new Set([c.word, ...c.kanjiForms]);
     if (isKanaStr(c.word) && perWord.get(c.word) === 1) for (const k of stubOf.get(c.word) || []) written.add(k);
     const hasKanji = [...written].some((w) => !isKanaStr(w));
-    const keys = [], keyReadings = new Set();
+    const targets = new Map(); // reading -> keys
+    const put = (r, key) => { let s = targets.get(r); if (!s) targets.set(r, (s = new Set())); s.add(key); };
     for (const w of written) {
       const kana = isKanaStr(w);
       if (kana && hasKanji) continue;
-      const recs = (formIndex.get(w) || []).filter((x) => !kana || x.kanaOnly);
-      if (c.fromSenses) {
-        for (const rec of recs) {
-          const rs = rec.r.filter((y) => c.readings.includes(y));
-          if (!rs.length) continue;
-          const senses = c.senses.filter((x) => x.rd && x.rd.some((y) => rec.r.includes(y))).slice(0, JA_DEFS_MAX).map(slim);
-          if (senses.length) out.push([{ src: 'wj', u: c.u, s: senses }, { j: [w + '\t' + rs[0]] }]);
-        }
-        continue;
+      const all = formIndex.get(w) || [];
+      let recs = all;
+      if (kana) {
+        recs = all.filter((x) => x.kanaOnly);
+        if (!recs.length && all.length === 1 && perWord.get(c.word) === 1) recs = all;
       }
-      let pick = null, r = null;
-      if (!c.readings.length) { if (recs.length === 1) { pick = recs[0]; r = pick.r[0]; } }
-      else {
-        const m = recs.filter((x) => x.r.some((y) => c.readings.includes(y)));
-        if (m.length === 1) { pick = m[0]; r = pick.r.find((y) => c.readings.includes(y)); }
+      for (const rec of recs) {
+        const rs = c.readings.length ? rec.r.filter((y) => c.readings.includes(y)) : recs.length === 1 ? rec.r.slice(0, 1) : [];
+        for (const r of rs) put(r, (kana && rec.k0 ? rec.k0 : w) + '\t' + r);
       }
-      if (!pick) continue;
-      keys.push(w + '\t' + r);
-      for (const y of pick.r) keyReadings.add(y);
     }
-    if (!keys.length) continue;
-    const senses = c.senses.filter((x) => !x.rd || x.rd.some((y) => keyReadings.has(y))).slice(0, JA_DEFS_MAX).map(slim);
-    if (!senses.length) continue;
-    out.push([{ src: 'wj', u: c.u, s: senses }, { j: uniq(keys) }]);
+    // group the senses by the set of keys they go to
+    const groups = new Map(), left = [];
+    for (const x of c.senses) {
+      const rs = [...targets.keys()].filter((r) => !x.rd || x.rd.includes(r));
+      const keys = uniq(rs.flatMap((r) => [...targets.get(r)]));
+      if (!keys.length) { left.push(x); continue; }
+      const id = keys.join('|');
+      if (!groups.has(id)) groups.set(id, { keys, senses: [] });
+      groups.get(id).senses.push(slim(x));
+    }
+    for (const g of groups.values()) out.push([{ src: c.src, u: c.u, s: g.senses }, { [space]: g.keys }]);
+    if (left.length) rest.push([c, left]);
   }
-  return out;
+  return { out, rest };
 }
 const slim = (x) => (x.m ? { g: x.g, m: x.m } : { g: x.g });
 
@@ -512,11 +518,11 @@ export async function buildWikt({ romaji, jiten, wide = true, jaDefs = true, out
 
   // ---- English Wiktionary (kaikki), Japanese entries
   const enUrl = enSrc || 'https://kaikki.org/dictionary/Japanese/kaikki.org-dictionary-Japanese.jsonl';
-  let enRecs = [];
+  let enRecs = [], enCands = []; // enCands: SPEC 35.7
   try {
     if (enUrl === 'skip') throw new Error('skipped by option');
     log(`wikt-en ${enUrl}`);
-    const r = await streamJsonl(enUrl, false, () => { enRecs = []; }, (e) => {
+    const r = await streamJsonl(enUrl, false, () => { enRecs = []; enCands = []; }, (e) => {
       if (e.lang !== 'Japanese' && e.lang_code !== 'ja') return;
       if (EN_DROP_POS.has(e.pos)) return;
       const entryCats = catNames(e.categories);
@@ -527,6 +533,8 @@ export async function buildWikt({ romaji, jiten, wide = true, jaDefs = true, out
       const entry = { src: 'we', hw, readings, slang, labelled: false };
       const keepOld = wiktKeep(entry, keepCtx, false);
       const keepWide = wiktKeep(entry, keepCtx, true);
+      // SPEC 35.7: an English entry of a word JMdict has: its definitions go to that record
+      if (jaDefs && !(wide ? keepWide : keepOld)) { const c = jaCandidate(e, readings, romaji.toHiragana, 'we'); if (c) enCands.push(c); }
       if (!keepWide && !keepOld) return;
       const kept = [];
       for (const s of senses) {
@@ -538,8 +546,7 @@ export async function buildWikt({ romaji, jiten, wide = true, jaDefs = true, out
         o.g = g;
         const m = displayLabels(s);
         if (m.length) o.m = m;
-        kept.push(o);
-        if (kept.length >= 6) break;
+        kept.push(o); // SPEC 35.7: every sense, no cap
       }
       if (!kept.length) return;
       // SPEC 34.8: counted only for records that are really written (an entry without glosses is never one)
@@ -626,21 +633,40 @@ export async function buildWikt({ romaji, jiten, wide = true, jaDefs = true, out
   stats.wj.kept = jaRecs.length;
   for (const x of jaRecs) recs.push(x);
   jaRecs = null;
-  if (jaDefs) supRecs = resolveJaDefs(jaCands, jaStubs, formIndex);
-  jaCands = null; jaStubs = null;
+  const restCount = { we: 0, wj: 0 };
+  if (jaDefs) {
+    for (const [cands, stubs] of [[enCands, []], [jaCands, jaStubs]]) {
+      const r = resolveJaDefs(cands, stubs, formIndex);
+      for (const x of r.out) supRecs.push(x);
+      // senses that fit no JMdict record (かき: 柿, 牡蠣 or 垣?) stay findable as Wiktionary records of their own
+      for (const [c, left] of r.rest) {
+        restCount[c.src]++;
+        const kana = c.kana.length ? c.kana : c.fromSenses ? uniq(left.flatMap((x) => x.rd || [])) : [];
+        const rec = { src: c.src, k: [c.word] };
+        if (kana.length) rec.r = kana;
+        rec.u = c.u;
+        rec.s = left.map((x) => ({ ...(c.pos ? { p: [c.pos] } : {}), ...slim(x) }));
+        const e = [];
+        if (c.src === 'we') rec.s.forEach((s, si) => { for (const w of uniq(s.g.flatMap((g) => englishKeys(g)))) e.push([w, si]); });
+        recs.push([rec, rankOf(c.word), { r: uniq(kana.map((x) => romaji.kanaToRomaji(x)).filter(Boolean)), k: uniq([c.word, ...kana].map(nfkc)), e }]);
+      }
+    }
+  }
+  enCands = null; jaCands = null; jaStubs = null;
 
-  const w = new PackWriter(out, 'wikt', jaDefs ? ['r', 'k', 'e', 'j'] : ['r', 'k', 'e']);
+  const w = new PackWriter(out, 'wikt', jaDefs ? ['r', 'k', 'e', 'j', 'd'] : ['r', 'k', 'e']);
   for (const [rec, rank, keys] of recs) w.add(rec, rank, rank, keys);
   // SPEC 35.4: the Japanese definitions after every searchable record (no r / k / e keys: never a search hit)
   for (const [rec, keys] of supRecs) w.add(rec, UNKNOWN, UNKNOWN, keys);
-  stats.jaDefs = { on: jaDefs, records: supRecs.length, keys: supRecs.reduce((n, x) => n + x[1].j.length, 0) };
-  log(`wikt Japanese definitions of JMdict words (${jaDefs ? 'ON' : 'off: --no-ja-defs'}): ${supRecs.length} records, ${stats.jaDefs.keys} keys`);
+  const enN = supRecs.filter((x) => x[1].d).length;
+  stats.jaDefs = { on: jaDefs, records: supRecs.length, en: enN, ja: supRecs.length - enN, keys: supRecs.reduce((n, x) => n + (x[1].j || x[1].d).length, 0), rest: restCount };
+  log(`wikt definitions of JMdict words (${jaDefs ? 'ON' : 'off: --no-ja-defs'}): Japanese ${stats.jaDefs.ja} records, English ${enN} records, ${stats.jaDefs.keys} keys; no matching record, kept as own records: we ${restCount.we}, wj ${restCount.wj}`);
   supRecs = null;
   const res = w.finish();
   log(`wikt: ${res.n} records (we ${stats.we.kept}: slang ${stats.we.bySlang}, not in JMdict ${stats.we.byMissing}; wj ${stats.wj.kept}), ${mb(res.bytes)} (${res.layout})`);
   // SPEC 34.8: size estimate of the wide rule (records it keeps that the old rule drops)
   const extra = wideExtra.we + wideExtra.wj;
-  const nSearch = res.n - stats.jaDefs.records; // SPEC 35.4: the definitions records are not counted here
+  const nSearch = res.n - stats.jaDefs.records - restCount.we - restCount.wj; // SPEC 35.4: the definitions records are not counted here
   log(`wikt wide rule (${wide ? 'ON' : 'off: --no-wikt-wide'}): ${wide ? 'added' : 'would add'} ${extra} records (we ${wideExtra.we}, wj ${wideExtra.wj}) = ${nSearch ? Math.round((extra / (wide ? nSearch - extra : nSearch)) * 100) : 0}% of the ${wide ? 'old' : 'current'} pack`);
   stats.wide = { on: wide, ...wideExtra };
   return { ...res, wiktStats: stats };

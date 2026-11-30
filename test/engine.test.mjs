@@ -101,7 +101,9 @@ test('kaki: only exact/prefix, no did-you-mean', () => {
 });
 
 test('kana query: typed kana form sorts before romaji-only match; katakana via space k', () => {
-  assert.deepEqual(heads(run('かき'), 'words'), ['柿', '牡蠣', '下記', 'カキ']);
+  // SPEC 35.9: 書く (bare stem かき) comes after every own entry
+  assert.deepEqual(heads(run('かき'), 'words'), ['柿', '牡蠣', '下記', 'カキ', '書く']);
+  assert.equal(group(run('かき'), 'words').results[4].note, 'stem of 書く, used as a noun');
   assert.equal(heads(run('カキ'), 'words')[0], 'カキ');
 });
 

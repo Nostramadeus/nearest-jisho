@@ -227,6 +227,7 @@ export function entryData(store, pack, id, { ranking = 'fiction', sentLoading = 
     return out;
   });
   data.jx = pack === 'words' && typeof store.jaDefs === 'function' ? store.jaDefs(rec) : null;
+  data.ex = pack === 'words' && typeof store.enDefs === 'function' ? store.enDefs(rec) : null; // SPEC 35.7
   // section 5: words that start with the headword (words pack only; not for names or records without kanji)
   if (pack !== 'names' && rec.k && rec.k.length && store.has('words')) {
     const exclude = pack === 'words' ? id : -1;
