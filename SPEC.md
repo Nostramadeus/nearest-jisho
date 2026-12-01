@@ -1371,3 +1371,14 @@ no ぶいぶい, and no open dictionary found on 2026-12-01 defines it. Owner's 
   a small line "Not found: X. Try to search on Weblio · Kotobank" (at most 5).
 - Not shown inside the app: Kotobank and Weblio send no CORS header, Kotobank refuses frames, and their terms forbid copying.
 - Pack missing or not loaded: everything works as before.
+
+## 38. New code, older data (added 2026-12-01, owner's report)
+- Report: with the code of SPEC 37 and the data of the day before, ブイブイ was still split, and nothing said why: the
+  word list waited in the 63 MB update that the green bar offers. Code and data update separately, so every new pack can
+  meet this.
+- After the packs in use are loaded, the worker looks for packs the published data has and this app has NO copy of. The ones
+  of at most 3 MB (gzip) are downloaded in the background and used at once, without a restart; the search on screen is
+  repeated. A newer version of a pack in use is a normal update and still follows the user's choice.
+- "Never" fetches nothing; "Only on Wi-Fi" nothing off Wi-Fi; "Ask each time" and "Always" fetch. A failed pack leaves nothing
+  behind; the next start tries again. No message: searches simply get better.
+- Rule for later features: a new pack must be at most 3 MB, or the feature must say on screen that its data is missing.

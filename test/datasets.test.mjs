@@ -10,6 +10,7 @@ import { addPackHashes, packHash, packFileList } from '../build/lib/packwriter.m
 import { reuseData } from '../tools/reuse-data.mjs';
 import {
   chooseData, checkUpdates, mayDownload, wifiNoteShown, WIFI_UNKNOWN_NOTE, REMOTE_BASE, cacheNameOf, versionOf, readerFor,
+  fetchMissing, missingSmallPacks, findUpdate, SMALL_PACK_MAX,
 } from '../app/datasets.js';
 
 const PACKS = ['words', 'names', 'wikt', 'sent', 'kanji', 'pitch', 'vocab'];
@@ -163,6 +164,49 @@ test('update check: nothing downloaded when all hashes match (even with a newer 
     assert.deepEqual(fileCalls(w.calls), []);
     assert.equal(r.allMatch, true); // the settings line may now show the remote built
     assert.equal(r.remote.built, '2026-12-01');
+  } finally { A.cleanup(); B.cleanup(); }
+});
+
+test('SPEC 38: a small pack the app has no copy of is fetched and used at once; nothing else is', async () => {
+  const A = hashedFixture(), B = hashedFixture();
+  try {
+    withVersion(A.dir, (v) => { delete v.packs.vocab; });
+    withVersion(B.dir, (v) => { v.built = '2026-12-01'; v.packs.names.hash = 'ffffffffffffffff'; }); // a normal update too
+    const w = world(A.dir, B.dir);
+    const { inUse } = await chooseData(w);
+    assert.equal(inUse.vocab, undefined);
+    // Never, and Only on Wi-Fi off Wi-Fi: nothing
+    assert.deepEqual(await fetchMissing({ ...w, inUse, policy: 'never' }), []);
+    assert.deepEqual(await fetchMissing({ ...w, inUse, policy: 'wifi', connectionType: 'cellular' }), []);
+    assert.ok(!w.calls.some((u) => u.startsWith(REMOTE_BASE))); // not even version.json
+    assert.deepEqual(await fetchMissing({ ...w, inUse, policy: 'ask' }), ['vocab']);
+    assert.deepEqual(fileCalls(w.calls), [REMOTE_BASE + 'vocab.json']); // names is left to the normal update
+    assert.equal(inUse.vocab.source, 'cache');
+    const read = readerFor(inUse, { ...w, read: async (r) => new Uint8Array(await r.arrayBuffer()) });
+    assert.match(new TextDecoder().decode(await read('vocab.json')), /ぶいぶい/);
+    // the normal update no longer lists it, and the next start uses the copy
+    assert.deepEqual((await findUpdate({ ...w, inUse })).packs, ['names']);
+    assert.equal((await chooseData(w)).inUse.vocab.source, 'cache');
+    assert.deepEqual(await fetchMissing({ ...w, inUse, policy: 'ask' }), []);
+  } finally { A.cleanup(); B.cleanup(); }
+});
+
+test('SPEC 38: a large pack, or one of unknown size, is never fetched unasked; a failed one leaves nothing behind', async () => {
+  const found = (gz) => ({ status: 'available', packs: ['vocab'], remote: { packs: { vocab: { gz } } } });
+  assert.deepEqual(missingSmallPacks(found(SMALL_PACK_MAX), {}, 'ask'), ['vocab']);
+  assert.deepEqual(missingSmallPacks(found(SMALL_PACK_MAX + 1), {}, 'ask'), []);
+  assert.deepEqual(missingSmallPacks(found(undefined), {}, 'ask'), []);
+  assert.deepEqual(missingSmallPacks(found(5), { vocab: {} }, 'ask'), []);
+  assert.deepEqual(missingSmallPacks({ status: 'unreachable', remote: null, packs: [] }, {}, 'ask'), []);
+  const A = hashedFixture(), B = hashedFixture();
+  try {
+    withVersion(A.dir, (v) => { delete v.packs.vocab; });
+    const w = world(A.dir, B.dir);
+    const { inUse } = await chooseData(w);
+    const fetch = async (u, o) => (u.endsWith('vocab.json') ? new Response('', { status: 500 }) : w.fetch(u, o));
+    assert.deepEqual(await fetchMissing({ ...w, fetch, inUse, policy: 'ask' }), []);
+    assert.equal(inUse.vocab, undefined);
+    assert.ok(![...w.caches.store.keys()].some((k) => k.includes('vocab')));
   } finally { A.cleanup(); B.cleanup(); }
 });
 

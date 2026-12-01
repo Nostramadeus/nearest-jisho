@@ -147,6 +147,40 @@ export async function findUpdate({ caches, fetch, inUse }) {
   return { status: packs.length ? 'available' : 'uptodate', remote, packs };
 }
 
+/** SPEC 38: a pack this small (download size, gzip) that the app does not have at all is fetched without asking. */
+export const SMALL_PACK_MAX = 3 * 1024 * 1024;
+/**
+ * SPEC 38: the packs of a found update that this app has NO copy of (new code, older data) and that are small. A newer
+ * version of a pack in use is never here: that is the normal update, which follows the user's choice. Choice Never: none;
+ * Only on Wi-Fi: none off Wi-Fi. A pack without a known size is not small.
+ */
+export function missingSmallPacks(found, inUse, policy, connectionType) {
+  if (!found || found.status !== 'available' || policy === 'never') return [];
+  if (policy === 'wifi' && updateAction(policy, connectionType) !== 'auto') return [];
+  return found.packs.filter((p) => {
+    const e = found.remote.packs[p];
+    return !inUse[p] && Number.isInteger(e.gz) && e.gz > 0 && e.gz <= SMALL_PACK_MAX;
+  });
+}
+
+/**
+ * SPEC 38: download those packs and put them in use now (inUse is changed in place). Returns the packs that arrived;
+ * a failed pack leaves nothing behind and is tried again at the next start.
+ */
+export async function fetchMissing({ caches, fetch, inUse, policy, connectionType }) {
+  // the choice is asked first: with Never (and Only on Wi-Fi off Wi-Fi) not even version.json is requested
+  if (policy === 'never' || (policy === 'wifi' && updateAction(policy, connectionType) !== 'auto')) return [];
+  const found = await findUpdate({ caches, fetch, inUse });
+  const packs = missingSmallPacks(found, inUse, policy, connectionType);
+  if (!packs.length) return [];
+  const r = await downloadPacks({ caches, fetch, remote: found.remote, packs, inUse });
+  for (const p of r.downloaded) {
+    const entry = found.remote.packs[p];
+    inUse[p] = { source: 'cache', cacheName: cacheNameOf(p, copyKey(entry, found.remote.built)), entry, built: found.remote.built };
+  }
+  return r.downloaded;
+}
+
 /** "about <N> MB" from gz, or "up to <N> MB" when a pack has no gz (its bytes are used); N rounded up. */
 export function updateSize(remote, packs) {
   let sum = 0, upTo = false;

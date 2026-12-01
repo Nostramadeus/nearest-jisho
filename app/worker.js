@@ -5,7 +5,7 @@ import { findEntry, entryData, addressOrdinal } from './search/entry.js';
 import { idiomSteps } from './search/idioms.js';
 import {
   chooseData, readerFor, versionOf, builtOf, checkUpdates, filesOf, DATA_BASE, BUNDLED_CACHE,
-  updateAction, findUpdate, downloadPacks, updateOfferText, updateSignature, allMatch,
+  updateAction, findUpdate, downloadPacks, fetchMissing, updateOfferText, updateSignature, allMatch,
 } from './datasets.js';
 
 const post = (m) => self.postMessage(m);
@@ -88,7 +88,33 @@ async function start() {
   started = true;
   flushEntries();
   post({ type: 'done' });
+  missing = loadMissing();
+  await missing;
   checkUpdate();
+}
+
+/**
+ * SPEC 38: new code may need a small pack that the data in use does not have (installed apps and the website update code
+ * and data separately). It is fetched in the background and used at once; every failure leaves things as they were.
+ */
+let missing = Promise.resolve();
+async function loadMissing() {
+  if (!hasCaches || (self.navigator && self.navigator.onLine === false)) return;
+  try {
+    const got = await fetchMissing({ ...deps(), inUse, policy: settings.updates, connectionType: connType() });
+    if (!got.length) return;
+    store.readFile = readerFor(inUse, { ...deps(), read: readResponse });
+    for (const p of got) {
+      try {
+        if (p === 'kanji') await store.loadKanji();
+        else if (p === 'pitch') pitchLoad = null; // read when the next entry page opens
+        else if (p === SENT) await store.loadSent();
+        else await store.loadPack(p);
+        loaded[p] = true;
+        post({ type: 'loaded', pack: p }); // the page repeats the search on screen
+      } catch { /* read again at the next start */ }
+    }
+  } catch { /* offline or no storage: the next start tries again */ }
 }
 
 /** The sw.js copy of a bundled pack is not needed once a downloaded copy of that pack is in use. */
@@ -136,6 +162,7 @@ async function checkUpdate() {
 
 /** "Check for dictionary updates now": runs regardless of the setting and of a remembered "Not now". */
 async function checkNow() {
+  await missing;
   if (!hasCaches || download) { post({ type: 'checkResult', status: download ? 'busy' : 'unreachable' }); return; }
   const f = await findUpdate({ ...deps(), inUse });
   if (f.status === 'available') { postOffer(f, true); post({ type: 'checkResult', status: 'available' }); return; }
