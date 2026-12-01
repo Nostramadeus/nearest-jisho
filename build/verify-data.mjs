@@ -155,10 +155,19 @@ for (const f of ['kanji.json', 'version.json']) {
   } catch (e) { fail(`${f}: ${e.message}`); }
 }
 
+// vocab pack (SPEC 37)
+try {
+  const o = JSON.parse(fs.readFileSync(path.join(OUT, 'vocab.json'), 'utf8'));
+  const keys = o.keys.split('\n'), vals = o.vals.split('\n');
+  keys.length === vals.length && keys.length > 50000 ? ok(`vocab: ${keys.length} words from ${o.source}`) : fail(`vocab: ${keys.length} keys, ${vals.length} values`);
+  keys.every((k, i) => i === 0 || keys[i - 1] < k) ? ok('vocab: keys sorted and unique') : fail('vocab: keys not sorted');
+  /UniDic Consortium/.test(o.legal || '') && /Apache License/.test(o.legal) && /Toshinori Sato/.test(o.legal) ? ok('vocab: licence notices included') : fail('vocab: licence notices missing');
+} catch (e) { fail(`vocab.json: ${e.message}`); }
+
 // SPEC 14.2: every pack in version.json lists its files, they exist, and the hash matches
 try {
   const v = JSON.parse(fs.readFileSync(path.join(OUT, 'version.json'), 'utf8'));
-  for (const pack of ['words', 'names', 'wikt', 'sent', 'kanji', 'pitch']) {
+  for (const pack of ['words', 'names', 'wikt', 'sent', 'kanji', 'pitch', 'vocab']) {
     const e = v.packs && v.packs[pack];
     if (!e) { fail(`version.json: pack ${pack} not listed`); continue; }
     if (!Array.isArray(e.files) || !e.files.length) { fail(`version.json: ${pack} has no "files"`); continue; }

@@ -9,6 +9,7 @@ import { idiomCands } from './idioms.js';
 import { doublingAttested, stemNouns, ownRecords, stemNounNote, STEM_NOUN } from './stems.js';
 import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, expressionParts, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN } from './segment.js';
 import { mixedNote } from './mixed.js';
+import { VOCAB, vocabFind } from './vocab.js';
 
 export const TITLES = {
   text: 'Words in this text',
@@ -1095,6 +1096,14 @@ export function search(store, query, opts = {}) {
   if ([...hits.words.values()].some((h) => h.tier === 0 && h.via && String(h.via).split(' + ').some(isDerivedLabel))) {
     out.suggestions = out.suggestions.filter((x) => x.S !== null && x.S <= LATIN_TEXT_MAX_S);
   }
+  // SPEC 37: the whole query is a word our dictionaries lack (typed in kana, kanji or clean romaji)
+  if (ctx.phase === 'full' && store.vocab && !hasTier0(hits.words) && !hasTier0(hits.wikt)) {
+    const rk = kind === 'latin' ? romajiToKana(typed.toLowerCase().replace(/\s+/g, '')) : null;
+    const english = kind === 'latin' && en && Object.values(en.res).some((m) => m.size > 0); // an English word is English
+    const form = rk ? (rk.clean && !english ? rk.kana : '') : typed;
+    const v = form && Array.from(form).length >= 2 ? vocabFind(store, form) : null;
+    if (v) out.recognized = vocabHit(store, ctx, v, form);
+  }
   // SPEC 17.1: "Words in this text" first, for kana / kanji queries without a tier-0 hit (phase full only)
   if (ctx.phase === 'full' && kind !== 'latin' && !hasTier0(hits.words) && !hasTier0(hits.wikt)) {
     const n = Array.from(typed).length;
@@ -1284,6 +1293,7 @@ function latinSplitOk(store, ctx, tg) {
   for (const x of tg.segments) {
     if (x.kind !== 'word') continue;
     const h = tg.results[x.item];
+    if (h.pack === 'vocab') { content++; lastOne = false; continue; } // SPEC 37: a listed word (3 or more kana)
     const one = Array.from(x.text).length === 1;
     if (one && (!LATIN_ONE_KANA.has(x.text) || lastOne)) return false;
     lastOne = one;
@@ -1364,8 +1374,8 @@ function textGroup(store, ctx, typed, readings = []) {
   // SPEC 34.13: the first render lists the first 60 words; "Show more words" asks again with ctx.textAll (every word)
   const max = ctx.textAll ? Infinity : TEXT_SEGMENTS_MAX;
   const { segments, truncated, alts } = segmentText(store, typed, { ranking: ctx.ranking, wordLimit: max });
-  const words = segments.filter((x) => x.kind === 'word');
-  if (!words.length) return null;
+  const words = segments.filter((x) => x.kind === 'word' || x.kind === 'vocab');
+  if (!words.some((x) => x.kind === 'word') && words.length < 2) return null; // SPEC 37: one vocab word alone is `recognized`
   // SPEC 32.2: every kanji of a piece that matches no word gets its KANJIDIC entry as a row. Character positions of
   // the unknown pieces (segments cover the text in order).
   let cursor = 0, shownW = 0;
@@ -1374,7 +1384,7 @@ function textGroup(store, ctx, typed, readings = []) {
     const chars = Array.from(seg.text);
     if (seg.kind === 'unknown') {
       chars.forEach((ch, x) => { if (!isKana(ch.codePointAt(0)) && store.kanji(ch)) unknownKanji.push({ at: cursor + x, ch, inShown: shownW < max }); });
-    } else if (seg.kind === 'word') shownW++;
+    } else if (seg.kind === 'word' || seg.kind === 'vocab') shownW++;
     cursor += chars.length;
   }
   const kanjiRow = (ch) => {
@@ -1384,8 +1394,9 @@ function textGroup(store, ctx, typed, readings = []) {
   };
   const results = [];
   const itemOf = new Map(); // pack:id -> result index
-  const keyOf = (seg) => `${seg.pack}:${seg.id}`;
+  const keyOf = (seg) => (seg.kind === 'vocab' ? `vocab:${seg.vocab.form}` : `${seg.pack}:${seg.id}`);
   const resultOf = (seg) => {
+    if (seg.kind === 'vocab') return vocabHit(store, ctx, seg.vocab, seg.text); // SPEC 37
     const rec = store.getRecord(seg.pack, seg.id);
     const r = {
       pack: seg.pack, id: seg.id, tier: 0, cost: 0, via: seg.via || null, space: 'k', key: seg.text,
@@ -1415,7 +1426,7 @@ function textGroup(store, ctx, typed, readings = []) {
   const chosenKeys = new Set();
   let shown = 0;
   for (const seg of segments) {
-    if (seg.kind !== 'word' || shown >= max) continue;
+    if ((seg.kind !== 'word' && seg.kind !== 'vocab') || shown >= max) continue;
     shown++;
     chosenKeys.add(keyOf(seg));
     entries.push({ pos: [seg.start, 0, 0, 0], seg, ai: -1 });
@@ -1451,7 +1462,7 @@ function textGroup(store, ctx, typed, readings = []) {
     const chips = [];
     let first = true;
     for (const seg of part.segments) {
-      if (seg.kind !== 'word') { chips.push({ kind: seg.kind, text: seg.text }); continue; }
+      if (seg.kind !== 'word' && seg.kind !== 'vocab') { chips.push({ kind: seg.kind, text: seg.text }); continue; }
       const key = keyOf(seg);
       if (!itemOf.has(key)) {
         itemOf.set(key, results.length);
@@ -1478,7 +1489,7 @@ function textGroup(store, ctx, typed, readings = []) {
       if (run) line.push({ kind: 'unknown', text: run });
       continue;
     }
-    if (seg.kind !== 'word') { line.push({ kind: seg.kind, text: seg.text }); continue; }
+    if (seg.kind !== 'word' && seg.kind !== 'vocab') { line.push({ kind: seg.kind, text: seg.text }); continue; }
     if (shown >= max) { line.push({ kind: 'more', text: seg.text }); continue; }
     shown++;
     line.push({ kind: 'word', text: seg.text, item: itemOf.get(keyOf(seg)) });
@@ -1490,6 +1501,21 @@ function textGroup(store, ctx, typed, readings = []) {
   const moreWords = Math.max(0, words.length - max); // SPEC 34.13: words left for the "Show more words" button
   return { id: 'text', title: TITLES.text, note: notes.join(' '), notes, results, total: results.length, dym: null,
     best: results[0], segments: line, wordCount: words.length, moreWords, alts: altLines, readings: readLines };
+}
+
+/**
+ * SPEC 37: the row of a word our dictionaries lack. `stems` (resolved to records like those of SPEC 35.9) = the words of
+ * its standard spelling, when SudachiDict names one that our dictionaries have.
+ */
+function vocabHit(store, ctx, v, segment) {
+  const h = { pack: VOCAB, id: -1, vocab: v, tier: 0, cost: 0, via: null, space: 'k', key: v.form, hl: null, segment, others: 0, fn: false };
+  const ks = v.norm ? store.keySpace('words', 'k') : null;
+  const i = ks ? ks.find(v.norm) : -1;
+  if (i >= 0) {
+    const ids = Array.from(ks.idsOf(i)).sort((a, b) => store.rank('words', a, ctx.ranking) - store.rank('words', b, ctx.ranking) || a - b);
+    h.stems = ids.slice(0, 3).map((id) => ({ pack: 'words', id, text: v.norm }));
+  }
+  return h;
 }
 
 function countTier(map, maxTier) {

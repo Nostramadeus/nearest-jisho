@@ -1,5 +1,5 @@
 // UI (SPEC 5, 10, 11, 12). Talks to worker.js; renders Look A cards, the entry page and the Favorites view.
-import { esc, groupsHtml, groupCardsHtml, textGroupHtml, entryHtml, favoritesHtml, updateBarHtml, suggestionBarHtml, scrollTargetY } from './render.js';
+import { esc, lookupLineHtml, LOOKUP_MAX_CHARS, vocabRowHtml, groupsHtml, groupCardsHtml, textGroupHtml, entryHtml, favoritesHtml, updateBarHtml, suggestionBarHtml, scrollTargetY } from './render.js';
 import { createFavorites, favoritesText, addMissedTo, missedText, MISSED_KEY } from './favorites.js';
 import {
   WIFI_UNKNOWN_NOTE, wifiNoteShown, loadUpdateChoice, shouldShowOffer, checkResultText, UPDATE_DONE_TEXT, UPDATE_FAILED_TEXT,
@@ -738,14 +738,15 @@ function onResult(m) {
   const bar = suggestionBarHtml(r);
   dymEl.innerHTML = bar;
   dymEl.hidden = !bar;
-  if (m.phase === 'full') S.lastEmpty = !r.groups.length && m.loaded.names && m.loaded.wikt ? S.query.trim() : null;
+  if (m.phase === 'full') S.lastEmpty = !r.groups.length && !r.recognized && m.loaded.names && m.loaded.wikt ? S.query.trim() : null;
   if (S.lastEmpty && S.recent[0] === S.lastEmpty) addMissed(S.lastEmpty); // settled before its result came
-  if (!r.groups.length) {
+  const recog = r.recognized ? vocabRowHtml(r.recognized) : ''; // SPEC 37
+  if (!r.groups.length && !recog) {
     const still = !m.loaded.names || !m.loaded.wikt;
     resultsEl.innerHTML = m.phase === 'fast' ? resultsEl.innerHTML
       : `<p class="empty">No results for "${esc(S.query)}".${still ? ' Some dictionaries are still loading.' : ''}</p>`;
   } else if (!appendMore(r, m.phase)) {
-    resultsEl.innerHTML = groupsHtml(r.groups, renderOpts());
+    resultsEl.innerHTML = recog + groupsHtml(r.groups, renderOpts());
   }
   renderWiki();
   placeList(m.phase);
@@ -829,7 +830,8 @@ function revealBelowSticky(el) {
 function renderWiki() {
   const q = S.query.trim();
   if (!q || S.view !== 'search') { wikiEl.hidden = true; return; } // the entry page has its own Wikipedia link
-  wikiEl.innerHTML = `<a href="https://ja.wikipedia.org/w/index.php?search=${encodeURIComponent(q)}" target="_blank" rel="noopener">Search Wikipedia for "${esc(q)}"</a>`;
+  wikiEl.innerHTML = `<a href="https://ja.wikipedia.org/w/index.php?search=${encodeURIComponent(q)}" target="_blank" rel="noopener">Search Wikipedia for "${esc(q)}"</a>` +
+    (Array.from(q).length <= LOOKUP_MAX_CHARS ? `<span class="lookup"> · ${lookupLineHtml(q)}</span>` : ''); // SPEC 37: small; a recognised word has its own line in normal size
   wikiEl.hidden = false;
 }
 

@@ -19,6 +19,7 @@ additional terms each source names.
 | Fiction and media ranking | jiten.moe frequency list (global) | CC BY-SA 4.0 | https://jiten.moe/frequency-dictionaries |
 | JLPT levels | stephenmk/yomitan-jlpt-vocab | CC BY-SA 4.0 | https://github.com/stephenmk/yomitan-jlpt-vocab |
 | Pitch accent (pack `pitch`, `pitch.json`) | UniDic `unidic-cwj-202512` (NINJAL, The UniDic Consortium), accent type field `aType`, joined to JMdict words | BSD 3-clause (UniDic is triple-licensed GPL 2.0 / LGPL 2.1 / BSD; this project uses the BSD option) | https://clrd.ninjal.ac.jp/unidic/ ; https://clrd.ninjal.ac.jp/unidic_archive/2512/unidic-cwj-202512.zip |
+| Word list without definitions (pack `vocab`, `vocab.json`) | SudachiDict (Works Applications Co., Ltd.), small + core + notcore lexicons, filtered; contains parts of UniDic and NEologd | Apache License 2.0 (UniDic part: BSD 3-clause). This file is NOT under CC BY-SA: it keeps the licence of its source | https://github.com/WorksApplications/SudachiDict |
 
 ## Required credits
 
@@ -47,7 +48,13 @@ the BSD 3-clause licence option ("Copyright (c) 2023 National Institute for Japa
 file `license/BSD` of the package). The full BSD licence text (copyright notice, conditions and disclaimer) from the
 UniDic package is stored with the data in `pitch.json` (field `license`).
 
+**SudachiDict.** "SudachiDict by Works Applications Co., Ltd. is licensed under the Apache License, Version 2.0". Changes
+made here: filtered to dictionary forms that the other packs lack, without proper nouns; costs, splits and other fields
+removed. The full notices (SudachiDict LEGAL: UniDic Consortium, NEologd by Toshinori Sato, Hatena keyword list, Japan Post
+postal code data, station names, personal name data) are stored with the data in `vocab.json` (field `legal`).
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
 ## Share-alike
 
-If you redistribute the data files in `app/data/` or a work built from them, you must keep them under
+If you redistribute the data files in `app/data/` (except `vocab.json`, see above) or a work built from them, you must keep them under
 CC BY-SA 4.0 (or a compatible licence) and keep the credits above.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Data build entry (SPEC sections 2 and 3).
-//   node build/build-data.mjs [--only words,names,kanji,wikt,sent,pitch]
+//   node build/build-data.mjs [--only words,names,kanji,wikt,sent,pitch,vocab]
 //   node build/build-data.mjs --rehash      (only adds per-pack files + hash to version.json, SPEC 14.2)
 // Downloads the sources, writes the packs into app/data/, writes app/data/version.json.
 // Node stdlib only. Temporary files live in build/.cache/ and are deleted when their pack is written.
@@ -12,9 +12,10 @@ import { latestRelease, loadPriority, loadJiten, loadJlpt } from './lib/sources.
 import { buildWords, buildNames, buildKanji, buildWikt } from './lib/packs.mjs';
 import { buildSent } from './lib/sent.mjs';
 import { buildPitch } from './lib/pitch.mjs';
+import { buildVocab } from './lib/vocab.mjs';
 import { addPackHashes } from './lib/packwriter.mjs';
 
-const ALL = ['words', 'names', 'kanji', 'wikt', 'sent', 'pitch']; // pitch reads the words pack (SPEC 25)
+const ALL = ['words', 'names', 'kanji', 'wikt', 'sent', 'pitch', 'vocab']; // pitch reads the words pack (SPEC 25), vocab the words and wikt packs (SPEC 37)
 
 function parseArgs(argv) {
   let only = ALL;
@@ -111,6 +112,11 @@ async function main() {
     const r = await buildPitch({ toHiragana: romaji.toHiragana });
     writeVersion(release, { pitch: { n: r.n, bytes: r.bytes } });
     report.packs.pitch = r;
+  }
+  if (only.includes('vocab')) {
+    const r = await buildVocab({ toHiragana: romaji.toHiragana }); // SPEC 37
+    writeVersion(release, { vocab: { n: r.n, bytes: r.bytes } });
+    report.packs.vocab = r;
   }
   writeHashes();
   fs.mkdirSync(path.join(ROOT, 'build', '.cache'), { recursive: true });

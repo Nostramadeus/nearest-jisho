@@ -6,11 +6,12 @@ import { fold, hash32 } from './fold.js';
 import { letterMask } from './cost.js';
 import { kanaToRomaji, toHiragana } from './romaji.js';
 import { ADDITIONS, ADDITION_RANK } from './additions.js';
+import { VOCAB, VOCAB_FILE } from './vocab.js';
 
 export const PACKS = ['words', 'names', 'wikt']; // searchable packs
 export const SENT = 'sent'; // Tatoeba sentence pack (SPEC 13): no .meta, key space "h" with forms
-/** Load order (SPEC 13.4). "kanji" is kanji.json. */
-export const LOAD_ORDER = ['words', 'kanji', 'wikt', 'sent', 'names'];
+/** Load order (SPEC 13.4). "kanji" is kanji.json; "vocab" (SPEC 37) is vocab.json, one file without records. */
+export const LOAD_ORDER = ['words', 'kanji', 'wikt', 'vocab', 'sent', 'names'];
 export const SPACES = { words: ['r', 'k', 'e'], names: ['r', 'k'], wikt: ['r', 'k', 'e'] };
 /**
  * SPEC 35.4: key spaces a pack may have (read from keys.json only; older data has none). wikt j: "<written form>\t<reading
@@ -332,6 +333,7 @@ export class PackStore {
     this.packs = {};
     this.kanjiData = null;
     this.pitchData = null;
+    this.vocab = null;
     this.version = null;
   }
 
@@ -346,6 +348,7 @@ export class PackStore {
    * (from version.json packs[name].bytes).
    */
   async loadPack(name, onProgress) {
+    if (name === VOCAB) return this.loadVocab();
     const total = this.version?.packs?.[name]?.bytes || 0;
     let got = 0;
     const onBytes = (n) => { got += n; if (onProgress && total) onProgress(Math.min(1, got / total)); };
@@ -410,10 +413,10 @@ export class PackStore {
     for (const gen of steps) for (const _ of gen) await pause();
   }
 
-  has(pack) { return pack === SENT ? !!this.sent : !!this.packs[pack]; }
+  has(pack) { return pack === SENT ? !!this.sent : pack === VOCAB ? !!this.vocab : !!this.packs[pack]; }
   size(pack) { return pack === SENT ? (this.sent ? this.sent.n : 0) : this.packs[pack]?.n || 0; }
   /** A record; null for a kanji row of "Words in this text" (pack "kanji", SPEC 32.2: its data travels in the hit). */
-  getRecord(pack, id) { return pack === 'kanji' ? null : this.packs[pack].record(id); }
+  getRecord(pack, id) { return pack === 'kanji' || pack === VOCAB ? null : this.packs[pack].record(id); }
   meta(pack, id) { const m = this.packs[pack].meta; return { ff: m[id * 2], fn: m[id * 2 + 1] }; }
   /** rank per SPEC 4.6: ff for "fiction", fn for "news". */
   rank(pack, id, ranking) { return this.packs[pack].meta[id * 2 + (ranking === 'news' ? 1 : 0)]; }
@@ -468,6 +471,16 @@ export class PackStore {
     if (S.cache.size > 2000) S.cache.clear();
     S.cache.set(id, rec);
     return rec;
+  }
+
+  /** SPEC 37: the words our dictionaries lack (vocab.js reads it). */
+  async loadVocab() {
+    const o = JSON.parse(td.decode(u8(await this.readFile(VOCAB_FILE))));
+    const n = o.keys.length ? o.keys.split('\n').length : 0;
+    const vals = o.vals.split('\n');
+    if (vals.length !== n) throw new Error(`vocab: ${vals.length} values for ${n} keys`);
+    this.vocab = { space: new KeySpace(o.keys, new Uint32Array(n + 1), new Uint32Array(0)), vals, n };
+    return this.vocab;
   }
 
   async loadKanji() {

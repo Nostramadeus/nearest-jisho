@@ -301,6 +301,32 @@ export function kanjiBlockHtml(literal, k) {
     '</dl></div>';
 }
 
+/** SPEC 37: links that look a word up in dictionaries we may not ship. */
+export const LOOKUP_SITES = [
+  ['Weblio', 'https://www.weblio.jp/content/'],
+  ['Kotobank', 'https://kotobank.jp/search?q='],
+];
+const lookupLinks = (word) => LOOKUP_SITES.map(([name, url]) => ext(url + encodeURIComponent(word), `Try to search on ${name}`));
+/** A query longer than this is a sentence: no dictionary has an entry for it (its words have their own links). */
+export const LOOKUP_MAX_CHARS = 14;
+/** "Try to search on Weblio · Kotobank" for one word (the link names alone). */
+export function lookupLineHtml(word) {
+  return 'Try to search on ' + LOOKUP_SITES.map(([name, url]) => ext(url + encodeURIComponent(word), name)).join(' · ');
+}
+export const VOCAB_NOTE = 'A real word, but our dictionaries have no definition for it.';
+export const VOCAB_NORM_NOTE = 'Not in our dictionaries. SudachiDict gives this standard spelling:';
+const VOCAB_POS = { n: 'Noun', pn: 'Pronoun', na: 'Na-adjective', adv: 'Adverb', int: 'Interjection', adn: 'Pre-noun adjectival', conj: 'Conjunction', v: 'Verb', v1: 'Ichidan verb', v5: 'Godan verb', adj: 'I-adjective' };
+/** SPEC 37: row of a word our dictionaries lack, with the lookup links in normal size. */
+export function vocabRowHtml(h) {
+  const v = h.vocab;
+  const kana = v.reading && v.reading !== v.form && kanaToRomaji(v.reading) !== kanaToRomaji(v.form) ? ` <span class="kana" lang="ja">${esc(v.reading)}</span>` : '';
+  const known = (h.stems || []).length > 0;
+  return `<div class="vrow"><p><span class="seg" lang="ja">${esc(v.form)}</span>${kana} <span class="pos">${esc(VOCAB_POS[v.pos] || '')}</span></p>` +
+    (v.via ? `<p class="info"><span lang="ja">${esc(h.segment)}</span> is the ${esc(v.via)} form of <span lang="ja">${esc(v.form)}</span></p>` : '') +
+    `<p>${known ? VOCAB_NORM_NOTE : VOCAB_NOTE}</p>` + (h.stems || []).map((st) => { const x = partRow(st); return `<a class="fnrow part" href="${esc(entryHash(x.addr))}"><span class="seg" lang="ja">${esc(x.head)}</span>${x.reading ? ` <span class="kana" lang="ja">${esc(x.reading)}</span>` : ''}${x.gloss ? ` <span class="info">${esc(x.gloss)}</span>` : ''}</a>`; }).join('') +
+    `<p class="lookup">${lookupLineHtml(v.form)}</p></div>`;
+}
+
 const ext = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
 
 export const SENT_LOADING = 'Loading sentences…';
@@ -371,7 +397,7 @@ export function entryHtml(d, opts = {}) {
   if (d.startsWith.length) html += sec(`Words that start with <span lang="ja">${esc(base)}</span>`, wordRows(d.startsWith));
   if (d.endsWith && d.endsWith.length) html += sec(`Words that end with <span lang="ja">${esc(base)}</span>`, wordRows(d.endsWith));
   if (d.phrases && d.phrases.length) html += sec(`Phrases with <span lang="ja">${esc(base)}</span>`, wordRows(d.phrases));
-  const links = [ext(`https://ja.wikipedia.org/w/index.php?search=${encodeURIComponent(head)}`, `Search Wikipedia for "${esc(head)}"`)];
+  const links = [...lookupLinks(head), ext(`https://ja.wikipedia.org/w/index.php?search=${encodeURIComponent(head)}`, `Search Wikipedia for "${esc(head)}"`)];
   if (isWikt && rec.u) links.push(ext(rec.u, rec.src === 'wj' ? 'Open in Japanese Wiktionary' : 'Open in Wiktionary'));
   if (pack === 'words') links.push(ext(`https://jisho.org/search/${encodeURIComponent(head)}`, 'Look up on Jisho.org'));
   html += `<section class="entry-sec links"><h3>Links</h3><ul>${links.map((l) => `<li>${l}</li>`).join('')}</ul></section>`;
@@ -432,7 +458,7 @@ export function favoritesHtml(list, removed = new Set()) {
   return html + '</ul>';
 }
 
-const PACK_WORDS = { words: 'words', names: 'names', wikt: 'Wiktionary', sent: 'sentences', kanji: 'kanji' };
+const PACK_WORDS = { words: 'words', names: 'names', wikt: 'Wiktionary', sent: 'sentences', kanji: 'kanji', vocab: 'word list' };
 
 /**
  * The update bar under the search row (SPEC 15). state:
@@ -466,7 +492,7 @@ export function textGroupHtml(g, gi, opts = {}) {
   const words = g.wordCount || g.results.length;
   let html = `<section class="group textgroup" data-group="text"><h2>${esc(g.title)} <span class="count">${words}</span></h2>`;
   const chips = (list) => list.map((x) => {
-    if (x.kind === 'word') return `<button type="button" class="chip" data-item="${x.item}">${esc(x.text)}</button>`;
+    if (x.kind === 'word') return `<button type="button" class="chip${g.results[x.item] && g.results[x.item].pack === 'vocab' ? ' unk' : ''}" data-item="${x.item}">${esc(x.text)}</button>`;
     // SPEC 32.2: a kanji that matches no word is a chip to its kanji row
     if (x.kind === 'unknown' && x.item !== undefined) return `<button type="button" class="chip unk" data-item="${x.item}">${esc(x.text)}</button>`;
     if (x.kind === 'unknown') return `<span class="unk">${esc(x.text)}</span>`;
@@ -482,11 +508,15 @@ export function textGroupHtml(g, gi, opts = {}) {
   // SPEC 32.3: a kana reading given in brackets, as chips of its words
   for (const rd of g.readings || []) html += `<p class="readline">${esc(READING_LINE)} <span lang="ja">${chips(rd.chips)}</span></p>`;
   for (const n of g.notes || (g.note ? [g.note] : [])) html += `<p class="textnote">${esc(n)}</p>`;
+  // SPEC 37.3: the pieces nothing knows, each with its lookup links (small)
+  const lost = [...new Set((g.segments || []).filter((x) => x.kind === 'unknown' && Array.from(x.text).length >= 2).map((x) => x.text))].slice(0, 5);
+  for (const w of lost) html += `<p class="textnote lookup">Not found: <span lang="ja">${esc(w)}</span>. ${lookupLineHtml(w)}</p>`;
   g.results.forEach((h, i) => {
     if (h.altHead) html += `<p class="altsub">${ALT_WORDS_HEAD} <span lang="ja">${esc(h.altHead)}</span></p>`;
     if (h.readingHead) html += `<p class="altsub">${esc(h.readingHead)}</p>`;
     html += `<div class="titem${h.alt ? ' alt' : ''}${h.fromReading ? ' reading' : ''}" id="t-${i}">`;
     if (h.pack === 'kanji') html += kanjiRowHtml(h);
+    else if (h.pack === 'vocab') html += vocabRowHtml(h);
     else if (h.fn) html += functionRowHtml(h);
     else {
       html += cardHtml(h, gi, i, opts);

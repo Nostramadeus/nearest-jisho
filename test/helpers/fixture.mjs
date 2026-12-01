@@ -196,6 +196,8 @@ export function makeFixture(layout = 'json') {
   }
   writeSentPack(dir);
   writeFileSync(join(dir, 'pitch.json'), JSON.stringify({ source: 'fixture', license: 'BSD fixture', a: PITCH }));
+  writeFileSync(join(dir, 'vocab.json'), JSON.stringify({ source: 'fixture', legal: 'fixture', keys: 'ぶいぶい', vals: '||adv|' })); // SPEC 37
+  packs.vocab = { n: 1, bytes: bytes(['vocab.json']) };
   packs.pitch = { n: Object.keys(PITCH).length, bytes: bytes(['pitch.json']) };
   packs.sent = { n: SENTENCES.length, bytes: bytes(['sent.dat', 'sent.off', 'sent.keys.json']) };
   writeFileSync(join(dir, 'version.json'), JSON.stringify({ built: '2026-11-13', jmdict: 'fixture', packs }));

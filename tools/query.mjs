@@ -64,7 +64,7 @@ const loadMs = Math.round(performance.now() - t0);
 
 /** SPEC 35.3: headwords of the parts of an expression hit (the dictionary form of an inflected part). */
 const partHeads = (h) => (h.parts || []).map((p) => { const r = store.getRecord(p.pack, p.id); return (r.k && r.k[0]) || (r.r && r.r[0]) || '?'; });
-const head = (h) => { if (h.pack === 'kanji') return h.kanji; const r = store.getRecord(h.pack, h.id); return (r.k && r.k[0]) || (r.r && r.r[0]) || '?'; };
+const head = (h) => { if (h.pack === 'vocab') return h.vocab.form; if (h.pack === 'kanji') return h.kanji; const r = store.getRecord(h.pack, h.id); return (r.k && r.k[0]) || (r.r && r.r[0]) || '?'; };
 function line(h) {
   const r = store.getRecord(h.pack, h.id);
   const word = (r.k && r.k[0]) || r.r[0];
@@ -100,6 +100,7 @@ function show(q) {
     console.log(`   ${res.anyExact ? 'Did you mean:' : 'No exact match. Did you mean:'} ${res.suggestions.map((x) => `[${x.chip}]`).join(' ')}`);
     console.log(`   chips: ${res.suggestions.map((x) => `${x.chip} (${x.label}; best ${x.head}${x.S !== null ? `, S ${x.S}` : ''})`).join(' | ')}`);
   }
+  if (res.recognized) { const v = res.recognized.vocab; console.log(`  [recognized] ${v.form} (${v.reading}) ${v.pos}${v.norm ? ' = ' + v.norm : ''}${v.via ? ' via ' + v.via : ''}`); }
   for (const g of res.groups) {
     if (g.id === 'text') { // SPEC 17: the split line, then one row per segment: text -> headword (reading)
       console.log(`  [${g.title}] ${g.wordCount} words; ${(g.notes || []).join(' ')}`);
@@ -108,11 +109,13 @@ function show(q) {
       for (const a of g.alts || []) console.log(`   or:    ${a.chips.map((x) => `[${x.text}]`).join('')}  instead of ${a.instead.join(' / ')}`);
       for (const rd of g.readings || []) console.log(`   reading given in the text: ${line(rd.chips)}`); // SPEC 32.3
       for (const h of g.results) { // SPEC 32.2: kanji rows
+        if (h.pack === 'vocab') { console.log(`   ${h.segment} -> vocab: ${h.vocab.form} (${h.vocab.reading}) ${h.vocab.pos}${h.vocab.norm ? ' = ' + h.vocab.norm : ''}${h.vocab.via ? ' via ' + h.vocab.via : ''}`); continue; }
         if (h.pack === 'kanji') console.log(`   ${h.kanji} -> kanji: ${h.kd.m.slice(0, 4).join(', ')}; on ${h.kd.on.join('、')}; kun ${h.kd.kun.join('、')}`);
       }
       for (const x of g.segments) {
         if (x.kind !== 'word') continue;
         const h = g.results[x.item];
+        if (h.pack === 'vocab') continue; // SPEC 37
         const r = store.getRecord(h.pack, h.id);
         const hw = (r.k && r.k[0]) || (r.r && r.r[0]);
         if (h.stems) for (const st of h.stems) console.log(`      (other entry of ${x.text}: stem of ${store.getRecord('words', st.id).k?.[0] || st.text}, used as a noun)`);
@@ -135,7 +138,16 @@ function show(q) {
 const SLANG = new Set(['sl', 'net-sl', 'm-sl', 'col', 'vulg']);
 const firstResult = (res) => res.groups[0]?.results[0];
 const groupOf = (res, id) => res.groups.find((g) => g.id === id);
+const textGroupOf = (r) => r.groups.find((g) => g.id === 'text');
 const ACCEPT = [
+  ['昔は冒険者としてブイブイ言わせていた者もいるのだ', 'fiction', (r) => textGroupOf(r).segments.map((x) => x.text).join('/') === '昔/は/冒険者/として/ブイブイ/言わせていた/者/も/いる/のだ' && textGroupOf(r).results.some((h) => h.pack === 'vocab' && h.vocab.form === 'ブイブイ'), 'ブイブイ is one recognised word, not 部位 twice (SPEC 37)'],
+  ['buibui', 'fiction', (r) => r.recognized && r.recognized.vocab.form === 'ぶいぶい', 'ぶいぶい recognised from romaji (SPEC 37)'],
+  ['スワローズ', 'fiction', (r) => !r.groups.some((g) => g.results.some((h) => h.pack === 'vocab')), 'no list word cut out of a katakana word (SPEC 37)'],
+  ['彼はスキーと言った', 'fiction', (r) => !textGroupOf(r).results.some((h) => h.pack === 'vocab'), 'スキーと is not a word (SPEC 37)'],
+  ['パートタイム労働者が', 'fiction', (r) => textGroupOf(r).segments[0].text === 'パートタイム', 'two defined words stay apart (SPEC 37)'],
+  ['ご利用ください', 'fiction', (r) => !textGroupOf(r)?.results.some((h) => h.pack === 'vocab'), 'ご + a defined word is not a list word (SPEC 37)'],
+  ['町を去り姿を消した', 'fiction', (r) => !textGroupOf(r).results.some((h) => h.pack === 'vocab' && h.vocab.norm === '然り'), '去り is not 然り (SPEC 37)'],
+  ['聞き回る', 'fiction', (r) => r.groups.length > 0 && !textGroupOf(r)?.results.some((h) => h.pack === 'vocab'), 'two defined words (聞く + 回る) beat a list word without a definition (SPEC 37)'],
   ['嵩にきて', 'fiction', (r) => r.groups[0].id === 'words' && head(firstResult(r)) === '笠に着る' && firstResult(r).via === 'te-form', '笠に着る first for the partly-kana te-form (SPEC 30)'],
   ['嵩(かさ)にきて', 'fiction', (r) => r.groups[0].id === 'words' && head(firstResult(r)) === '笠に着る', 'furigana in brackets is left out (SPEC 31)'],
   ['こん虫', 'fiction', (r) => r.groups[0].id === 'words' && head(firstResult(r)) === '昆虫' && firstResult(r).via === 'mixed', '昆虫 first for こん虫 (SPEC 30.2)'],

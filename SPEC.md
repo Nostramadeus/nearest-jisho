@@ -1334,3 +1334,40 @@ deinflected hit), in the text splitter it never wins over a true match (`isDeriv
   14 -> 12 px; headword 28 -> 25 px on phones, 32 -> 28 px from 561 px; search box 18 -> 16 px, 20 -> 18 px from 600 px.
 - The search box is never under 16 px (iPhone Safari zooms the page in on a smaller field). Labels of 11 to 13 px keep their size.
 - Replaces the text size in 16.2.
+
+## 37. Words our dictionaries lack (added 2026-12-01, owner)
+Report: 昔は冒険者としてブイブイ言わせていた者もいるのだ was split into 部位 + 部位 + 言わせていた. JMdict and both Wiktionaries have
+no ぶいぶい, and no open dictionary found on 2026-12-01 defines it. Owner's ruling: no one-word patch, a solution for the class.
+
+### 37.1 Pack `vocab` (`build/lib/vocab.mjs`, one file `vocab.json`)
+- Source: SudachiDict small + core + notcore (raw lexicon 20261015, Apache 2.0; parts of UniDic, BSD, and of NEologd, Apache
+  2.0). The LEGAL text ships in the file (`legal`). The server does not answer: the published copy is reused.
+- Kept: nouns (普通名詞), pronouns, verbs, adjectives, 形状詞, adverbs, interjections, 連体詞, conjunctions; dictionary form; 2 or
+  more kana / kanji; not in the k keys of the words and wikt packs. Left out: proper nouns, numerals, particles, auxiliaries,
+  affixes, classical conjugations. Headword, reading and part of speech only: SudachiDict has no definitions.
+- Why all three sizes: measured 2026-12-01, the words our data lacks, without proper nouns: small 81,427, core + 18,111, notcore
+  + 34,991. Proper nouns would add about 1,546,000, mostly addresses and people (+ 16 MB gzip); the names pack is there for names.
+- Result: 135,262 words, 5.2 MB, 1.4 MB gzip; 23,523 carry a standard spelling that our packs have.
+- `keys` = sorted keys (kana-only words in hiragana), `vals` = `form|reading|pos|norm` entries joined by `;`.
+
+### 37.2 Splitter (`vocabEdge`, `preferDefined` in `segment.js`)
+- A piece that no rule 1, 2, 3, 5, 6 matches and the list has (as written, or an inflected v1 / v5 / i-adjective of it) is a
+  segment of kind `vocab`. Kana only: 3 or more characters, weight 24. With kanji: weight 39 (one under an unknown character).
+  Inflected + 4.
+- Not taken: kana pieces mixing katakana and hiragana (スキーと); pieces cut out of a longer katakana run (スワロー in
+  スワローズ); a noun in the other kana (さんにお for サンニオ); a noun that is も は が を に で と の へ や か ご お 御 + a word we
+  define (ご利用).
+- Words with a definition win: a list word with kanji is dropped for the best split of its characters when all pieces are words
+  and none is a fragment (パートタイム + 労働者; 静まり stays, because 静 + まり is made of fragments).
+- Checked on every third Tatoeba sentence of the sent pack (36,729): 43 splits changed, all read by hand.
+
+### 37.3 Display
+- Row of such a word: the word, reading, part of speech, "A real word, but our dictionaries have no definition for it.", then in
+  normal size "Try to search on Weblio · Kotobank". With a known standard spelling: that word's row instead of the note.
+- The whole query is such a word (kana, kanji, clean romaji without an English hit; no tier-0 hit): the row stands above the
+  groups (`result.recognized`).
+- Every search of up to 14 characters: the footer line "Search Wikipedia" also has the two links, small. Entry pages: in Links.
+- In a pasted text: the chip of such a word has the dashed border; every piece of 2 or more characters that nothing knows gets
+  a small line "Not found: X. Try to search on Weblio · Kotobank" (at most 5).
+- Not shown inside the app: Kotobank and Weblio send no CORS header, Kotobank refuses frames, and their terms forbid copying.
+- Pack missing or not loaded: everything works as before.

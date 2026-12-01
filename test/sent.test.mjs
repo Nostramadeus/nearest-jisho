@@ -22,7 +22,7 @@ test('pack reading: keys, forms parallel to ids, records', () => {
   assert.deepEqual(store.sentence(3), ['この草は高い。', 'This grass is tall.', 1004]);
   assert.deepEqual(packFiles('sent'), ['sent.dat', 'sent.off', 'sent.keys.json']); // no .meta
   assert.deepEqual(packFilesBinary('sent'), packFiles('sent'));
-  assert.deepEqual(LOAD_ORDER, ['words', 'kanji', 'wikt', 'sent', 'names']);
+  assert.deepEqual(LOAD_ORDER, ['words', 'kanji', 'wikt', 'vocab', 'sent', 'names']);
 });
 
 test('lookup keys: k<TAB>r then k for every kanji form; kana keys only without kanji or with uk', () => {

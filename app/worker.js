@@ -74,6 +74,7 @@ async function start() {
       const onProgress = (f) => post({ type: 'progress', pack: p, pct: Math.floor(f * 100) });
       post({ type: 'progress', pack: p, pct: 0 });
       if (p === SENT) await store.loadSent(onProgress);
+      else if (p === 'vocab') await store.loadVocab(); // SPEC 37; a failure only leaves words unrecognised
       else { await store.loadPack(p, onProgress); await store.warmAsync(p, pause); if (p === 'words') for (const _ of idiomSteps(store, 300)) await pause(); } // SPEC 34.14: searches run between slices
       loaded[p] = true;
       post({ type: 'loaded', pack: p });
@@ -81,7 +82,7 @@ async function start() {
     } catch (e) {
       failed[p] = true;
       if (p === SENT) post({ type: 'loaded', pack: p, failed: true }); // the entry page drops "Loading sentences…"
-      else post({ type: 'packError', pack: p, message: String(e && e.message || e) });
+      else if (p !== 'vocab') post({ type: 'packError', pack: p, message: String(e && e.message || e) });
     }
   }
   started = true;
@@ -158,10 +159,11 @@ async function startDownload() {
 // ---------- messages ----------
 
 function resolveGroups(res) {
+  if (res.recognized) resolveExtras(res.recognized); // SPEC 37
   for (const g of res.groups) {
     for (const h of g.results) {
       h.rec = store.getRecord(h.pack, h.id);
-      if (h.pack !== 'kanji') { const n = addressOrdinal(store, h.pack, h.id); if (n > 0) h.n = n; } // SPEC 34.12
+      if (h.pack !== 'kanji' && h.pack !== 'vocab') { const n = addressOrdinal(store, h.pack, h.id); if (n > 0) h.n = n; } // SPEC 34.12
       resolveExtras(h);
     }
   }

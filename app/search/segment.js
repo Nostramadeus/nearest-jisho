@@ -6,6 +6,7 @@ import { idiomCands } from './idioms.js';
 import { doublingAttested } from './stems.js';
 import { pRank } from './cost.js';
 import { mixedSpans } from './mixed.js';
+import { vocabFind } from './vocab.js';
 
 export const TEXT_MAX_CHARS = 500;
 export const TEXT_MIN_CHARS = 3;
@@ -185,6 +186,37 @@ function edgeCands(store, s, L, mixed, at, refuse5, ranking) {
   return [];
 }
 
+/**
+ * SPEC 37: weight of a word our dictionaries lack (the vocab list). Kana only, 3 or more characters: VOCAB_KANA_WEIGHT, so
+ * that ブイブイ beats 部位 + 部位. Any other: just under one unknown character, so it never beats two defined words
+ * (聞き + 回る), only a split with an unknown piece. + 4 when it is inflected.
+ */
+export const VOCAB_KANA_WEIGHT = 24;
+export const VOCAB_KANA_MIN = 3;
+export const VOCAB_WEIGHT = UNKNOWN_WEIGHT - 1;
+/** A list noun that is one of these + a word of our dictionaries is not taken (ご + 利用, は + しっぽ): the word has a definition. */
+const VOCAB_LEADS = new Set([...'もはがをにでとのへやかごお御']);
+/**
+ * Not taken (kana only): a piece that mixes katakana and hiragana (スキーと, はインド: list entries with a particle glued
+ * on), a piece cut out of a longer katakana run (スワロー in スワローズ), and a noun written in the other kana (さんにお =
+ * サンニオ); sound words, adverbs, verbs and adjectives are written in either kana.
+ */
+function vocabEdge(store, s, L, chars, from, k) {
+  const kana = allKana(s);
+  if (kana) {
+    if (L < VOCAB_KANA_MIN) return null;
+    const kata = KATA_RE.test(s);
+    if (kata && HIRA_RE.test(s)) return null;
+    const isKata = (ch) => !!ch && (KATA_RE.test(ch) || ch === 'ー');
+    if (kata && (isKata(chars[from + k - 1]) || isKata(chars[from + k + L]))) return null;
+  }
+  const v = vocabFind(store, s, { sameScript: kana });
+  if (!v) return null;
+  if ((v.pos === 'n' || v.pos === 'na') && L > 2 && VOCAB_LEADS.has(chars[from + k]) && exact(store, 'words', chars.slice(from + k + 1, from + k + L).join('')).length) return null;
+  const w = (kana ? VOCAB_KANA_WEIGHT : VOCAB_WEIGHT) + (v.via ? EXTRA[2] : 0);
+  return { L, w, seg: { kind: 'vocab', text: s, start: from + k, end: from + k + L, vocab: v, weight: w } };
+}
+
 /** SPEC 29: other ways to split. An alternative may weigh at most this much more than the chosen split of its span. */
 export const ALT_MARGIN = 10;
 /** SPEC 29: an alternative replaces at most this many neighbouring segments of the chosen split. */
@@ -222,6 +254,7 @@ export function segmentText(store, text, { ranking = 'fiction', wordLimit = Infi
   const segments = [];
   let alts = [];
   let wordCount = 0;
+  // SPEC 37: kind 'vocab' = { kind, text, start, end, vocab: { form, reading, pos, norm, via? } }: a word without a record
   const push = (kind, str) => {
     const last = segments[segments.length - 1];
     if (last && last.kind === kind && kind !== 'word') last.text += str; else segments.push({ kind, text: str });
@@ -240,7 +273,7 @@ export function segmentText(store, text, { ranking = 'fiction', wordLimit = Infi
     let end = i + digits;
     while (end < chars.length && isWordChar(chars[end])) end++;
     const edges = runEdges(store, chars, i, end, ranking, digits);
-    const path = bestPath(edges, end - i);
+    const path = preferDefined(store, edges, bestPath(edges, end - i));
     suffixAfterNoun(store, path);
     if (wordCount < wordLimit) {
       // only the part of the run whose words are shown
@@ -271,7 +304,7 @@ export function mixedWhole(store, text, { ranking = 'fiction', margin = ALT_MARG
   const chars = Array.from(String(text));
   const n = chars.length;
   if (n < 2 || n > SEGMENT_MAX_LEN || !chars.every(isWordChar)) return null;
-  const edges = runEdges(store, chars, 0, n, ranking);
+  const edges = runEdges(store, chars, 0, n, ranking, 0, { noVocab: true });
   const whole = edges[0].find((e) => e.L === n && e.seg.kind === 'word');
   if (!whole || whole.seg.rule !== 5) return null;
   const best = bestPath(edges, n).reduce((sum, e) => sum + e.w, 0);
@@ -359,7 +392,7 @@ export const DIGITS_WEIGHT = 10;
  * digits (SPEC 34.15): the run starts with that many digits. From its first character: an edge digits + counter for
  * every counter of 1 to 4 characters right after them (weight 10 + P), and the digits alone as a separator (weight 10).
  */
-function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false } = {}) {
+function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false, noVocab = false } = {}) {
   const n = to - from;
   const edges = Array.from({ length: n }, () => []);
   if (digits) {
@@ -402,6 +435,11 @@ function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false
     for (let L = 1; L <= maxL; L++) {
       const s = chars.slice(from + k, from + k + L).join('');
       const cands = edgeCands(store, s, L, mixed.size ? mixed : null, k * 64 + L, refuseAt(k, s, L), ranking);
+      // SPEC 37: no word by rule 1, 2, 3, 5, 6 (a name does not count): a word of the vocab list
+      if (!noVocab && store.vocab && L >= 2 && (!cands.length || cands[0].rule === 4)) {
+        const ve = vocabEdge(store, s, L, chars, from, k);
+        if (ve) edges[k].push(ve);
+      }
       if (!cands.length) continue;
       const sorted = choose(store, cands, ranking);
       const best = sorted[0];
@@ -441,6 +479,33 @@ function bestPath(edges, n) {
   }
   const out = [];
   for (let k = 0; k < n; k += best[k].edge.L) out.push(best[k].edge);
+  return out;
+}
+
+/**
+ * SPEC 37: words with a definition win over a list word without one: a list word with kanji in the path is replaced by the
+ * best split of the same characters when every piece of that split is a word (names do not count) and none is a fragment:
+ * 2 or more characters, a particle, or one kanji that is not followed by kana of another word (カルタゴ + 人, but not 静 + まり).
+ */
+function preferDefined(store, edges, path) {
+  if (!path.some((e) => e.seg.kind === 'vocab' && hasKanji(e.seg.text))) return path;
+  const out = [];
+  let at = 0;
+  for (const e of path) {
+    const a = at;
+    at += e.L;
+    if (e.seg.kind !== 'vocab' || !hasKanji(e.seg.text)) { out.push(e); continue; }
+    const inside = edges.slice(a, a + e.L).map((list, k) => list.filter((x) => k + x.L <= e.L && x.seg.kind !== 'vocab'));
+    const alt = bestPath(inside, e.L);
+    const ok = alt.every((x, j) => {
+      if (x.seg.kind !== 'word' || x.seg.rule === 4) return false;
+      if (charLen(x.seg.text) >= 2) return true;
+      if (!hasKanji(x.seg.text)) return ALT_PARTICLES.has(x.seg.text);
+      const next = alt[j + 1];
+      return !next || hasKanji(next.seg.text) || ALT_PARTICLES.has(next.seg.text);
+    });
+    if (ok) out.push(...alt); else out.push(e);
+  }
   return out;
 }
 
@@ -544,7 +609,7 @@ export function expressionParts(store, head, { ranking = 'fiction', self = null 
   const n = chars.length;
   if (n < PARTS_MIN_CHARS || n > 2 * SEGMENT_MAX_LEN || !hasKanji(head) || !chars.every(isWordChar) || !store.has('words')) return [];
   if (chars.some((ch) => isDigit(ch))) return [];
-  const edges = runEdges(store, chars, 0, n, ranking, 0, { noMixed: true });
+  const edges = runEdges(store, chars, 0, n, ranking, 0, { noMixed: true, noVocab: true });
   edges[0] = edges[0].filter((e) => e.L !== n);
   const path = bestPath(edges, n);
   if (path.some((e) => e.seg.kind !== 'word')) return [];

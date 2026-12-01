@@ -85,7 +85,7 @@ test('pitch pack plumbing: listed as a data pack, one file, CI checks 橋 = 2 an
   assert.deepEqual(filesOf('pitch', null), ['pitch.json']);
   const verify = src('../build/verify-data.mjs');
   assert.match(verify, /\['橋\\tはし', '2'\], \['箸\\tはし', '1'\]/);
-  assert.match(src('../build/build-data.mjs'), /'sent', 'pitch'\]/);
+  assert.match(src('../build/build-data.mjs'), /'sent', 'pitch', 'vocab'\]/);
   assert.match(src('../app/index.html'), /UniDic<\/a> \(BSD\)/);
   // MeCab CSV: quoted fields keep their comma
   assert.deepEqual(csvFields('名詞,普通名詞,"0,3",ハシ'), ['名詞', '普通名詞', '0,3', 'ハシ']);

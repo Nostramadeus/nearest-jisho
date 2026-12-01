@@ -258,4 +258,10 @@ rt { font-size: 12px; color: var(--dim); font-weight: 400; }
 .readline .chip { font: inherit; font-size: 18px; line-height: 1.9; color: var(--ink); background: var(--tag); border: 1px solid var(--line); border-radius: 6px; padding: 0 4px; margin: 0 1px; cursor: pointer; }
 .readline .unk { font-size: 18px; color: var(--dim); }
 .fnrow.krow .seg { font-size: 22px; }
+/* SPEC 37: a word our dictionaries lack; lookup links in normal size (the footer line stays small) */
+.vrow { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.vrow p { margin: 0 0 4px; }
+.vrow .seg { font-size: 22px; }
+.vrow .lookup a, .foot .lookup a { color: var(--acc); }
+.titem.flash .vrow { outline: 2px solid var(--acc); outline-offset: -2px; }
 .fnrow .kread { font-size: 13px; color: var(--dim); }
