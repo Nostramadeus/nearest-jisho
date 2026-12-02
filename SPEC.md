@@ -1382,3 +1382,49 @@ no ぶいぶい, and no open dictionary found on 2026-12-01 defines it. Owner's 
 - "Never" fetches nothing; "Only on Wi-Fi" nothing off Wi-Fi; "Ask each time" and "Always" fetch. A failed pack leaves nothing
   behind; the next start tries again. No message: searches simply get better.
 - Rule for later features: a new pack must be at most 3 MB, or the feature must say on screen that its data is missing.
+
+## 39. Owner's bug batch 2026-12-02
+Inputs: 自分は...新人にお痛する、それを諌(いさ)める自分。 / テレーズは悪びれもせず / 古馴(な)染(じみ)。 / 穀米だ / kome wo togu /
+俺のすぐ脇で素振りを始めた. Acceptance rows "39.x" in `tools/query.mjs --accept` (the owner's inputs first).
+Checked old against new splits on every third Tatoeba sentence of the sent pack (36,730): 6 changed, all better
+(見/つけ/さえすれば -> 見つけ/さえ/すれば, ?殴?/り -> 殴り, 米/国全土 -> 米国/全土).
+
+### 39.1 Verb stem + particle + する
+- A verb stem (35.9 `stemNouns`) right before さえ, すら, こそ, でも, も or は that is followed by a form of する (し, せ, され, させ, する,
+  すれ) is a piece: 悪びれ / も / せず, 振り向き / も / せずに, 見つけ / さえ / すれば. Only when the stem has no entry of its own.
+- One splitter edge covers stem + particle and gives two pieces; it weighs 10 + P(verb) + 4 (the particle is part of the pattern).
+- Note: `stem of 悪びれる; verb stem + も + する stresses the verb (with a negative: "not even ...")`.
+
+### 39.2 A noun written without its last kana (rule 7)
+- 2 or more kanji, no kana, with no entry or deinflection of its own: + one of み り き し ち ひ い え け せ て ね め れ べ げ じ び ぎ
+  is a noun record: that record (古馴染 = 古馴染み). Before Wiktionary (rule 3), weight + 4.
+- Only at the end of the run or before の を が に は と も で へ や か (骨抜きに, 髭剃ったら, 取り引きが stay as they were).
+- Note: `古馴染 is 古馴染み written without its last kana`. Search: tier 0 after every true hit when nothing else is tier 0.
+
+### 39.3 A kana-only word written with kanji (rule 8)
+- お / ご / 御 + ONE kanji, with nothing else matching: every KANJIDIC reading of 2 or more kana of the kanji; a noun record
+  with no written form, rank up to 100,000, whose reading that is: that record (お痛 = おいた). Weight + 2.
+- Not when a kanji follows (ご都合) or the kanji + the next 1 to 3 kana is a word, a form of one or a verb stem (お食べ, お吸い).
+- Note: `お痛 is おいた written with kanji that read that way`. Search: as 39.2.
+- Tried and dropped: 2 or 3 kanji without a prefix (何代 = なんだい, 今金, 田氏), and 1-kana readings (お出 = おい, お姑 = おこ).
+
+### 39.4 Katakana words with a kanji spelling
+- A record whose first reading is katakana and whose first sense is uk (米 = メートル) comes after the other records of the same
+  text when one of them is common (米 = こめ). 煙草 (タバコ) has no such other record and stays.
+
+### 39.5 Readings in brackets of part of a word
+- A bracket reading whose kanji are only part of a piece of the split (諌(いさ)める, 古馴(な)染(じみ)) gets no
+  "Reading given in the text" line and no words: it is furigana of a word that is already listed. `bracketReadings` returns
+  `at` / `len` (position in the text without brackets).
+
+### 39.6 Same spelling, other entries
+- In "Words in this text", the other records with the piece as a written form (2 or more characters, a true match, frequency
+  band P up to 11, at most 2) are shown as cards right after it (素振り: そぶり, then すぶり); "N other entries" counts the rest.
+
+### 39.7 Romaji with a lone particle
+- A spaced romaji query with a lone wo / ga / ni / wa / mo / de / he / no / to is Japanese: an English correction ("Did you
+  mean") no longer stops the romaji split of 35.5 (kome wo togu = こめ / を / とぐ). A real English hit still does.
+
+### 39.8 Neighbouring one-kanji words
+- Two or more one-kanji pieces next to each other (穀 + 米) get the line `Not found: 穀米. Try to search on Weblio · Kotobank`
+  like an unknown piece (`lookupWords` in render.js; at most 5 lines).

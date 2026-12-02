@@ -3,7 +3,7 @@
 import { toHiragana, isKana } from './romaji.js';
 import { deinflect, posBits, isDerivedLabel, redupWordOk, voicedRedup, REDUP, T } from './deinflect.js';
 import { idiomCands } from './idioms.js';
-import { doublingAttested } from './stems.js';
+import { doublingAttested, stemNouns } from './stems.js';
 import { pRank } from './cost.js';
 import { mixedSpans } from './mixed.js';
 import { vocabFind } from './vocab.js';
@@ -97,8 +97,11 @@ function deinflectCands(store, pack, s, rule) {
   return out;
 }
 
-/** Rule 1-3 and 5 candidates for substring s: [{ pack, id, rule, via?, base?, ord? }] of the first rule that matches. */
-function rulesOneToThree(store, s, mixed, at, ranking = 'fiction') {
+/**
+ * Rule 1-3 and 5 candidates for substring s: [{ pack, id, rule, via?, base?, ord? }] of the first rule that matches.
+ * after = the characters of the run that follow s (rules 7 and 8 look at them; none = the end of the text).
+ */
+function rulesOneToThree(store, s, mixed, at, ranking = 'fiction', after = []) {
   // 1. written form in words, or for kana its hiragana form as a kana form
   const c1 = new Set(exact(store, 'words', s));
   if (allKana(s)) {
@@ -124,6 +127,9 @@ function rulesOneToThree(store, s, mixed, at, ranking = 'fiction') {
     return [...win, ...one, ...rest];
   }
   if (c2.length) return c2;
+  // 7. a noun written without its last kana (SPEC 39.2: 古馴染 = 古馴染み), before Wiktionary (whose stub has no rank)
+  const c7 = okuriDropped(store, s, after);
+  if (c7.length) return c7;
   // 3. written form in the Wiktionary pack; then deinflected to a Wiktionary record (SPEC 34.7)
   const c3 = store.has('wikt') ? exact(store, 'wikt', s) : [];
   if (c3.length) return c3.map((id) => ({ pack: 'wikt', id, rule: 3 }));
@@ -134,9 +140,110 @@ function rulesOneToThree(store, s, mixed, at, ranking = 'fiction') {
   if (c6.length) return c6;
   // 5. a word with part typed in kana (SPEC 30), found for the whole run by mixedSpans(). base = its written form
   const hits = mixed ? mixed.get(at) : null;
-  if (!hits) return [];
-  const direct = hits.filter((m) => !m.via); // as typed before deinflected
-  return (direct.length ? direct : hits).map((m) => ({ pack: 'words', id: m.id, rule: 5, via: m.via, base: m.key }));
+  if (hits) {
+    const direct = hits.filter((m) => !m.via); // as typed before deinflected
+    return (direct.length ? direct : hits).map((m) => ({ pack: 'words', id: m.id, rule: 5, via: m.via, base: m.key }));
+  }
+  // 8. a kana-only word written with kanji that read that way (SPEC 39.3: お痛 = おいた)
+  return kanjiSpelling(store, s, after);
+}
+
+/** SPEC 39.2: label and note of a noun written without its last kana (古馴染 for 古馴染み). */
+export const OKURI_DROPPED = 'last kana left out';
+const OKURI_KANA = new Set(Array.from('みりきしちひいえけせてねめれべげじびぎ'));
+/** SPEC 39.2: what may follow a noun written without its last kana: the end of the run or one of these particles. */
+const OKURI_NEXT = new Set(Array.from('のをがにはともでへやか'));
+/**
+ * SPEC 39.2: s (2 or more kanji, no kana) + one kana of OKURI_KANA is the written form of a words record that is a noun:
+ * that record (rule 7). Only reached when s has no entry and no deinflection of its own, and only when the run ends after
+ * s or a particle of OKURI_NEXT follows (骨抜きに, 髭剃ったら, 取り引きが are no such nouns).
+ */
+function okuriDropped(store, s, after = []) {
+  const ch = Array.from(s);
+  if (ch.length < 2 || !ch.every((c) => !isKana(c.codePointAt(0)) && KANJI_RE.test(c))) return [];
+  if (after.length && !OKURI_NEXT.has(after[0])) return [];
+  const out = [];
+  for (const k of OKURI_KANA) {
+    for (const id of exact(store, 'words', s + k)) {
+      if (firstPos(store.getRecord('words', id)).some((p) => NOUN_POS.has(p))) out.push({ pack: 'words', id, rule: 7, via: OKURI_DROPPED, base: s + k });
+    }
+  }
+  return out;
+}
+
+/** SPEC 39.2 / 39.3 for a whole query (search): the records of rule 7, else of rule 8. */
+export function spellingCands(store, s) {
+  const c7 = okuriDropped(store, s);
+  return c7.length ? c7 : kanjiSpelling(store, s);
+}
+
+/** SPEC 39.3: label of a kana-only word written with kanji that read that way (お痛 for おいた). */
+export const KANJI_SPELLING = 'kanji spelling of a kana word';
+const PREFIX_READINGS = { お: ['お'], ご: ['ご'], 御: ['お', 'ご', 'み'] };
+export const KANJI_SPELLING_MAX_RANK = 100000;
+/** KANJIDIC on and kun readings of one kanji in hiragana (kun: the part before the okurigana dot). */
+function kanjiReadings(store, ch) {
+  const d = store.kanji ? store.kanji(ch) : null;
+  if (!d) return [];
+  const out = new Set();
+  for (const r of [...(d.on || []), ...(d.kun || [])]) {
+    const x = toHiragana(String(r).split('.')[0].replace(/-/g, ''));
+    if (x) out.add(x);
+  }
+  return Array.from(out);
+}
+/**
+ * SPEC 39.3: s = お / ご / 御 + ONE kanji. Every way to read it with the KANJIDIC readings of the kanji of 2 or more kana; a
+ * reading that is a noun record WITHOUT a written form (kana-only), of rank up to KANJI_SPELLING_MAX_RANK, gives it (rule 8).
+ * Only reached when s matches nothing else. Not when the kanji starts a longer word of the text: a kanji follows (ご都合),
+ * or the kanji + the kana after it is a word, a form of one or a verb stem (お食べ, お吸い, お過ごし).
+ */
+function kanjiSpelling(store, s, after = []) {
+  const ch = Array.from(s);
+  const pre = PREFIX_READINGS[ch[0]];
+  if (ch.length !== 2 || !pre || isKana(ch[1].codePointAt(0)) || !KANJI_RE.test(ch[1])) return [];
+  if (after.length && !isKana(after[0].codePointAt(0))) return [];
+  for (let m = 1; m <= 3 && m <= after.length && isKana(after[m - 1].codePointAt(0)); m++) {
+    const t = ch[1] + after.slice(0, m).join('');
+    if (exact(store, 'words', t).length || deinflectCands(store, 'words', t, 2).length || stemNouns(store, t, []).length) return [];
+  }
+  const rest = ch.slice(1);
+  let combos = pre;
+  for (const c of rest) {
+    const rd = kanjiReadings(store, c).filter((r) => charLen(r) >= 2); // お出 is never おい, お姑 never おこ
+    if (!rd.length) return [];
+    combos = combos.flatMap((a) => rd.map((r) => a + r));
+    if (combos.length > 400) return [];
+  }
+  const out = [], seen = new Set();
+  for (const r of combos) {
+    for (const id of exact(store, 'words', r)) {
+      if (seen.has(id)) continue;
+      const rec = store.getRecord('words', id);
+      if ((rec.k && rec.k.length) || !(rec.r || []).some((x) => toHiragana(x) === r)) continue;
+      if (!firstPos(rec).some((p) => NOUN_POS.has(p))) continue; // a noun, not an interjection or a particle
+      if (store.rank('words', id, 'fiction') > KANJI_SPELLING_MAX_RANK) continue;
+      seen.add(id);
+      out.push({ pack: 'words', id, rule: 8, via: KANJI_SPELLING, base: r });
+    }
+  }
+  return out;
+}
+
+/**
+ * SPEC 39.1: verb stem + particle + a form of する (悪びれもせず, 振り向きもしない, 読みさえすれば). The particle that
+ * follows position `at` when a form of する comes right after it, else null.
+ */
+export const STEM_PARTICLE = 'stem before a particle and する';
+const STEM_PARTICLES = ['さえ', 'すら', 'こそ', 'でも', 'も', 'は'];
+const SURU_START_RE = /^(し|せ|さ[れせ]|す[るれ])/;
+function stemParticleAt(chars, at, to) {
+  for (const p of STEM_PARTICLES) {
+    const n = p.length;
+    if (at + n >= to || chars.slice(at, at + n).join('') !== p) continue;
+    if (SURU_START_RE.test(chars.slice(at + n, Math.min(to, at + n + 2)).join(''))) return p;
+  }
+  return null;
 }
 
 /** One-kana rule (17.2): keep only records whose first sense is a function word; none -> no match. */
@@ -145,11 +252,25 @@ function oneKanaFilter(store, s, cands) {
   return cands.filter((c) => firstPos(store.getRecord(c.pack, c.id)).some((p) => ONE_KANA_POS.has(p)));
 }
 
-/** 17.3: true written-form match before a deinflected one, then rank, then record id. */
-function choose(store, cands, ranking) {
+/**
+ * SPEC 39.4: a katakana word with a kanji spelling marked uk (米 for メートル, 頁 for ページ): its rank belongs to the
+ * katakana, so a match through that kanji comes after the other records of the same text (米 = こめ, not メートル).
+ */
+const KATA_ONLY_RE = /^[ァ-ヺー]+$/;
+function atejiMatch(store, c, s) {
+  if (!s || c.pack !== 'words' || c.via || !hasKanji(s)) return false;
+  const rec = store.getRecord(c.pack, c.id);
+  return KATA_ONLY_RE.test((rec.r || [])[0] || '') && ((rec.s && rec.s[0] && rec.s[0].m) || []).includes('uk');
+}
+/** SPEC 39.4: only when another true match of the same text is a common word (煙草 has no such other record). */
+const atejiOrder = (store, cands, s) => cands.some((c) => c.pack === 'words' && !c.via && store.isCommon(c.pack, c.id) && !atejiMatch(store, c, s));
+/** 17.3: true written-form match before a deinflected one, then rank, then record id. s = the text (SPEC 39.4). */
+function choose(store, cands, ranking, s = '') {
+  const ateji = !!s && atejiOrder(store, cands, s);
   // SPEC 34.1: ord (set by rulesOneToThree when a deinflected word outranks the true matches) comes first
   const key = (c) => [c.ord || 0, c.via ? (viaIsStem(c.via) ? 2 : 1) : 0, // SPEC 32.6 / 35: an own entry (寒がる) before base + stem suffix (寒い)
     c.suru ? 1 : 0, // SPEC 35.5: a verb before a noun + する of the same text (ふかしすぎ = 吹かす, not 負荷する)
+    ateji && atejiMatch(store, c, s) ? 1 : 0, // SPEC 39.4
     store.rank(c.pack, c.id, ranking), c.pack === 'words' ? 0 : c.pack === 'wikt' ? 1 : 2, c.id];
   return cands.slice().sort((a, b) => {
     const x = key(a), y = key(b);
@@ -172,14 +293,15 @@ function laterKanaReading(store, c, s) {
   return toHiragana(rec.r[0]) !== toHiragana(s);
 }
 // SPEC 19.1: + 4 deinflection only, + 6 wikt only, + 8 names only; SPEC 30: + 8 part typed in kana; SPEC 35.6: + 4 particle left out
-const EXTRA = { 1: 0, 2: 4, 3: 6, 4: 8, 5: 8, 6: 4 };
+// SPEC 39.2: + 4 last kana left out (rule 7); SPEC 39.3: + 2 kanji spelling of a kana-only word (rule 8)
+const EXTRA = { 1: 0, 2: 4, 3: 6, 4: 8, 5: 8, 6: 4, 7: 4, 8: 2 };
 
 /**
  * Candidate records of one edge: the first matching rule 1, 2, 3, 5 (one-kana rule applied), else 4 (names, L >= 2).
  * refuse5(cands): the rule-5 candidates to drop (SPEC 32.7); when none is left, rule 4 is tried.
  */
-function edgeCands(store, s, L, mixed, at, refuse5, ranking) {
-  let c = oneKanaFilter(store, s, rulesOneToThree(store, s, mixed, at, ranking));
+function edgeCands(store, s, L, mixed, at, refuse5, ranking, after = []) {
+  let c = oneKanaFilter(store, s, rulesOneToThree(store, s, mixed, at, ranking, after));
   if (c.length && c[0].rule === 5 && refuse5) c = refuse5(c);
   if (c.length) return c;
   if (L >= 2 && store.has('names')) return exact(store, 'names', s).map((id) => ({ pack: 'names', id, rule: 4 }));
@@ -283,6 +405,7 @@ export function segmentText(store, text, { ranking = 'fiction', wordLimit = Infi
     }
     for (const e of path) {
       if (e.seg.kind === 'unknown' || e.seg.kind === 'sep') push(e.seg.kind, e.seg.text); else { segments.push(e.seg); wordCount++; }
+      if (e.tail) { segments.push(e.tail); wordCount++; } // SPEC 39.1: the particle of a stem + particle edge
     }
     i = end;
   }
@@ -434,14 +557,27 @@ function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false
     const maxL = Math.min(SEGMENT_MAX_LEN, n - k);
     for (let L = 1; L <= maxL; L++) {
       const s = chars.slice(from + k, from + k + L).join('');
-      const cands = edgeCands(store, s, L, mixed.size ? mixed : null, k * 64 + L, refuseAt(k, s, L), ranking);
+      const cands = edgeCands(store, s, L, mixed.size ? mixed : null, k * 64 + L, refuseAt(k, s, L), ranking, chars.slice(from + k + L, to));
       // SPEC 37: no word by rule 1, 2, 3, 5, 6 (a name does not count): a word of the vocab list
       if (!noVocab && store.vocab && L >= 2 && (!cands.length || cands[0].rule === 4)) {
         const ve = vocabEdge(store, s, L, chars, from, k);
         if (ve) edges[k].push(ve);
       }
+      // SPEC 39.1: a verb stem right before も / は / さえ ... + a form of する (悪びれ + も + せず): one edge over stem +
+      // particle that gives two pieces (tail = the particle); it weighs what the stem weighs as a deinflected word (10 + P + 4)
+      if (L >= 2 && !cands.some((c) => c.rule === 1)) {
+        const particle = stemParticleAt(chars, from + k + L, to);
+        const st = particle ? stemNouns(store, s, [], ranking) : [];
+        const pc = st.length ? choose(store, oneKanaFilter(store, particle, rulesOneToThree(store, particle, null, 0, ranking)).filter((c) => c.rule === 1), ranking) : [];
+        if (pc.length) {
+          const w = 10 + pRank(store.rank('words', st[0].id, ranking)) + EXTRA[2];
+          const pl = particle.length, end = from + k + L;
+          const tail = { kind: 'word', text: particle, start: end, end: end + pl, pack: pc[0].pack, id: pc[0].id, rule: 1, others: pc.length - 1, weight: 0 };
+          edges[k].push({ L: L + pl, w, tail, seg: { kind: 'word', text: s, start: from + k, end, pack: 'words', id: st[0].id, rule: 2, via: STEM_PARTICLE, base: st[0].base, particle, others: st.length - 1, weight: w } });
+        }
+      }
       if (!cands.length) continue;
-      const sorted = choose(store, cands, ranking);
+      const sorted = choose(store, cands, ranking, s);
       const best = sorted[0];
       const oneKanaFn = L === 1 && allKana(s);
       // SPEC 34.3: a partly-kana (rule 5) or Wiktionary (rule 3) word that is also deinflected adds the +4 of rule 2.
@@ -534,7 +670,7 @@ function altSplits(store, edges, path, from, margin) {
   for (const e of path) cuts.push(cuts[cuts.length - 1] + e.L);
   const isCut = new Set(cuts);
   const out = [];
-  const mk = (i, j, segs, delta) => ({ start: from + cuts[i], end: from + cuts[j], segments: segs, instead: path.slice(i, j).map((e) => e.seg.text), delta });
+  const mk = (i, j, segs, delta) => ({ start: from + cuts[i], end: from + cuts[j], segments: segs, instead: path.slice(i, j).flatMap((e) => (e.tail ? [e.seg.text, e.tail.text] : [e.seg.text])), delta });
   const fnPiece = (seg) => (oneKana(seg) ? ALT_PARTICLES.has(seg.text) : charLen(seg.text) === 2 && isFunctionWord(store, seg));
   const wordPiece = (seg) => seg.rule === 1 && charLen(seg.text) >= 2;
   for (let i = 0; i < path.length; i++) {
@@ -579,7 +715,7 @@ function altSplits(store, edges, path, from, margin) {
         if (kept.length >= ALT_PER_SPAN) break;
         const segs = [];
         const inner = new Set();
-        for (let q = p; q.edge; q = q.rest) { segs.push(q.edge.seg); inner.add(q.edge.seg.end); }
+        for (let q = p; q.edge; q = q.rest) { for (const x of [q.edge.seg, q.edge.tail]) if (x) { segs.push(x); inner.add(x.end); } }
         if (p.w - chosenW > margin + ALT_MARGIN_PER_PIECE * Math.max(0, segs.length - (j - i))) continue;
         if (kept.some((x) => [...x.inner].every((c) => inner.has(c)))) continue; // only a finer cut of a kept one
         kept.push({ inner, alt: mk(i, j, segs, p.w - chosenW) });

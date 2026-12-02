@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { PackStore, PACKS, LOAD_ORDER, SENT } from '../app/search/packs.js';
 import { search, didYouMeanText } from '../app/search/engine.js';
 import { findEntry, addressOrdinal } from '../app/search/entry.js';
-import { suggestionBarHtml } from '../app/render.js';
+import { suggestionBarHtml, lookupWords } from '../app/render.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -121,6 +121,11 @@ function show(q) {
         if (h.stems) for (const st of h.stems) console.log(`      (other entry of ${x.text}: stem of ${store.getRecord('words', st.id).k?.[0] || st.text}, used as a noun)`);
         const extra = [h.pack !== 'words' ? h.pack : '', h.fn ? 'function word' : '', h.via ? `via ${h.via}` : '', h.others ? `${h.others} other entries` : ''].filter(Boolean).join(', ');
         console.log(`   ${x.text} -> ${hw} (${(r.r || [])[0] || ''})${extra ? `  [${extra}]` : ''}${h.note ? `  -- ${h.note}` : ''}${h.parts ? `  {parts: ${partHeads(h).join(', ')}}` : ''}`);
+        // SPEC 39.6: other entries with the same written form, shown as their own cards
+        for (let j = x.item + 1; j < g.results.length && g.results[j].homograph; j++) {
+          const r2 = store.getRecord(g.results[j].pack, g.results[j].id);
+          console.log(`      (same spelling) ${x.text} -> ${(r2.k && r2.k[0]) || r2.r[0]} (${(r2.r || [])[0] || ''})`);
+        }
       }
       for (const h of g.results) { // SPEC 32.3: words of the reading in brackets
         if (!h.fromReading) continue;
@@ -405,6 +410,22 @@ const STUDY = [
   ['haragakuchikunatta', splitIs(['はら', 'が', 'くちくなった']), '35.10 a real sentence in romaji is still split'],
   ['shiange', (r) => suggestionBarHtml(r) === '', '35.10 a derived word closes the "Did you mean" bar'],
   ['jihso', (r) => suggestionBarHtml(r) !== '', '35.10 a typo keeps its bar (unchanged)'],
+  // SPEC 39: owner's bug batch 2026-12-02 (the owner's inputs first)
+  ['自分はＡランクの冒険者であり、怒れる男たちよりも格上。男が新人にお痛する、それを諌(いさ)める自分。カッコイイ', (r) => textHead(r, 'お痛') === 'おいた' && !(groupOf(r, 'text').readings || []).length, '39.3 (owner) お痛 = おいた; 39.5 no word list for the reading いさ of 諌'],
+  ['テレーズは悪びれもせず', (r) => splitIs(['テレーズ', 'は', '悪びれ', 'も', 'せず'])(r) && textHead(r, '悪びれ') === '悪びれる', '39.1 (owner) 悪びれ / も / せず'],
+  ['古馴(な)染(じみ)。', (r) => splitIs(['古馴染'])(r) && textHead(r, '古馴染') === '古馴染み' && !(groupOf(r, 'text').readings || []).length, '39.2 (owner) 古馴染 = 古馴染み; 39.5 no reading lines'],
+  ['穀米だ', (r) => lookupWords(groupOf(r, 'text').segments).includes('穀米'), '39.8 (owner) 穀米: lookup line for the joined kanji'],
+  ['kome wo togu', (r) => splitIs(['こめ', 'を', 'とぐ'])(r) && textHead(r, 'とぐ') === '研ぐ', '39.7 (owner) kome wo togu: こめ / を / とぐ'],
+  ['俺のすぐ脇で素振りを始めた', (r) => { const g = groupOf(r, 'text'); const i = g.results.findIndex((h) => h.segment === '素振り'); return i >= 0 && g.results[i + 1]?.homograph && store.getRecord('words', g.results[i + 1].id).r[0] === 'すぶり' && g.results[i].others === 0; }, '39.6 (owner) 素振り: そぶり and すぶり both shown'],
+  ['振り向きもせずに去った', (r) => splitIs(['振り向き', 'も', 'せずに', '去った'])(r), '39.1 振り向き / も / せずに'],
+  ['見つけさえすればいい', (r) => splitIs(['見つけ', 'さえ', 'すれば', 'いい'])(r), '39.1 見つけ / さえ / すれば (was 見 / つけ)'],
+  ['米を買った', (r) => textHead(r, '米') === '米' && store.getRecord('words', textItem(r, '米').id).r[0] === 'こめ', '39.4 米 = こめ, not メートル'],
+  ['煙草を減らす', (r) => splitIs(['煙草', 'を', '減らす'])(r), '39.4 煙草 stays one word (タバコ has no common other record)'],
+  ['ご都合のよい時に', (r) => !groupOf(r, 'text').segments.some((x) => x.text === 'ご都'), '39.3 ご都合: no ご都 piece'],
+  ['お食べ下さい', (r) => !groupOf(r, 'text').segments.some((x) => x.text === 'お食'), '39.3 お食べ: no お食 piece'],
+  ['お出になりました', (r) => !groupOf(r, 'text').segments.some((x) => x.text === 'お出'), '39.3 お出: never おい'],
+  ['取り引きがある', (r) => splitIs(['取り引き', 'が', 'ある'])(r), '39.2 取り引き stays whole'],
+  ['お痛', (r) => firstIs('おいた')(r) && rowsOf(r)[0].note === 'お痛 is おいた written with kanji that read that way', '39.3 search お痛: おいた'],
 ];
 /** "Words in this text" item of one segment. */
 function textItem(r, seg) {

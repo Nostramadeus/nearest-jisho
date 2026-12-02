@@ -7,7 +7,7 @@ import { kanaVariants, latinVoicedVariants, KANA_LABEL } from './kanavariants.js
 import { posBits, viaNote, isDerivedLabel, redupWordOk, voicedRedup, STEM, REDUP, REDUP_NOTE, REDUP_UNKNOWN, T } from './deinflect.js';
 import { idiomCands } from './idioms.js';
 import { doublingAttested, stemNouns, ownRecords, stemNounNote, STEM_NOUN } from './stems.js';
-import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, expressionParts, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN } from './segment.js';
+import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, expressionParts, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN, STEM_PARTICLE, OKURI_DROPPED, KANJI_SPELLING, spellingCands } from './segment.js';
 import { mixedNote } from './mixed.js';
 import { VOCAB, vocabFind } from './vocab.js';
 
@@ -49,13 +49,26 @@ export function stripBrackets(q) {
 export function bracketReadings(q) {
   const out = [];
   const re = /([㐀-䶿一-鿿豈-﫿々\u{20000}-\u{3134f}]+)(?:\(([^()]*)\)|（([^（）]*)）|《([^《》]*)》)/gu;
-  for (const m of String(q).matchAll(re)) {
+  const str = String(q);
+  // SPEC 39.5: where the base starts in the text stripBrackets() returns (in characters), to tell a reading of part of a word
+  const all = stripNoTrim(str);
+  const lead = Array.from(all).length - Array.from(all.trimStart()).length;
+  for (const m of str.matchAll(re)) {
     const reading = (m[2] ?? m[3] ?? m[4] ?? '').trim();
     if (!reading || !Array.from(reading).every((ch) => isKana(ch.codePointAt(0)))) continue;
-    if (!out.some((x) => x.reading === reading)) out.push({ base: m[1], reading });
+    const at = Array.from(stripNoTrim(str.slice(0, m.index)).replace(/[|｜]$/, '')).length - lead;
+    if (!out.some((x) => x.reading === reading)) out.push({ base: m[1], reading, at, len: Array.from(m[1]).length });
   }
   return out;
 }
+/** stripBrackets() without the trim, for positions (SPEC 39.5). */
+function stripNoTrim(s) {
+  return s.replace(READING_BRACKET_RE, '$1').replace(/[|｜]([^|｜《》]*)《[^《》]*》/g, '$1').replace(/《[^《》]*》/g, '');
+}
+/** SPEC 39.2 / 39.3: note of a noun written without its last kana, or of a kana word written with kanji. */
+export const spellingNote = (typed, base, via) => (via === OKURI_DROPPED ? `${typed} is ${base} written without its last kana` : `${typed} is ${base} written with kanji that read that way`);
+/** SPEC 39.1: note of a verb stem before も / は ... + する. */
+export const stemParticleNote = (head, particle) => `stem of ${head}; verb stem + ${particle} + する stresses the verb (with a negative: "not even ...")`;
 export const READING_LINE = 'Reading given in the text:';
 export const READING_HEAD = 'From the reading in brackets';
 
@@ -633,6 +646,13 @@ function mixedHits(store, ctx, typed, hits) {
   }
 }
 
+/** SPEC 39.2 / 39.3: お痛 = おいた, a noun without its last kana: tier 0, after every true hit (like 30). */
+function spellingHits(store, typed, hits) {
+  for (const c of spellingCands(store, typed)) {
+    put(hits, { pack: 'words', id: c.id, tier: 0, sub: 3, cost: 0, c10: 1, via: c.via, base: c.base, typed, space: 'k', key: c.base, keyLen: c.base.length });
+  }
+}
+
 // ---------- English search (space e), SPEC 4.9 ----------
 
 function cleanGloss(g) {
@@ -916,6 +936,7 @@ export function search(store, query, opts = {}) {
     // SPEC 34.7: a word only the Wiktionary pack has is deinflected too, when the words pack has no tier-0 hit
     if (has('wikt') && !hasTier0(hits.words)) deinflectHits(store, ctx, typed, hits.wikt, typed, 'wikt');
     if (!hasTier0(hits.words) && !hasTier0(hits.wikt)) mixedHits(store, ctx, typed, hits.words); // SPEC 30
+    if (!hasTier0(hits.words) && !hasTier0(hits.wikt) && kind === 'kanji') spellingHits(store, typed, hits.words); // SPEC 39.2 / 39.3
     if (!hasTier0(hits.wikt)) stemHits(store, ctx, typed, hits.words); // SPEC 35.9
     if (has('names')) writtenT02(store, ctx, 'names', typed, hits.names, false);
     if (ctx.phase === 'full') {
@@ -1033,6 +1054,7 @@ export function search(store, query, opts = {}) {
     for (const h of results) {
       h.hl = highlight(store, h, ctx);
       if (h.via === 'mixed') h.note = mixedNote(h.typed, h.base); // SPEC 30
+      else if (h.via === OKURI_DROPPED || h.via === KANJI_SPELLING) h.note = spellingNote(h.typed, h.base, h.via); // SPEC 39
       else if (h.via === STEM_NOUN || h.via === UNATTESTED || String(h.via).startsWith(REDUP)) { // SPEC 35.8, 35.9
         const rec = store.getRecord(h.pack, h.id);
         const hd = (rec.k || []).includes(h.base) ? h.base : ((rec.k || [])[0] || h.base);
@@ -1287,6 +1309,7 @@ const LATIN_ONE_KANA = new Set(Array.from('はがをにへでともの' + 'か�
  * not only a name, rank up to LATIN_WORD_MAX_RANK; at least one function word or inflected word; a one-kana piece only a real particle, never two of them in a row (taberitaberi: た/べ/り/た/べ/り is out).
  */
 export const LATIN_WORD_MAX_RANK = 20000;
+const LATIN_PARTICLE_TOKENS = new Set(['wo', 'ga', 'ni', 'wa', 'mo', 'de', 'he', 'no', 'to']);
 function latinSplitOk(store, ctx, tg) {
   let grammar = false; // a function word or an inflected word: two bare words in a row are mostly chance (kumufuma)
   let content = 0, lastOne = true; // true: a split does not start with a one-kana particle (の/まり/の/まり)
@@ -1311,7 +1334,9 @@ function latinTextGroup(store, ctx, typed, hits, en, suggestions) {
   if (!rk.clean || Array.from(rk.kana).length < LATIN_TEXT_MIN_KANA) return null;
   if (countTier(hits.words, 1) + countTier(hits.wikt, 1) > 0) return null;
   // no English hit at all: a hit of an English correction counts too (seperate -> separate is English, not せぺらて)
-  if (en && (Object.values(en.res).some((m) => m.size > 0) || en.dym)) return null;
+  // SPEC 39.7: a spaced query with a lone Japanese particle (kome wo togu) is Japanese: an English correction does not stop it
+  const particleToken = /\s/.test(typed.trim()) && typed.toLowerCase().split(/\s+/).some((t) => LATIN_PARTICLE_TOKENS.has(t));
+  if (en && (Object.values(en.res).some((m) => m.size > 0) || (en.dym && !particleToken))) return null;
   if ((suggestions || []).some((x) => x.side === 'ja' && x.S !== null && x.S <= LATIN_TEXT_MAX_S)) return null;
   const tg = textGroup(store, ctx, rk.kana);
   if (!tg || tg.wordCount < 2 || tg.segments.some((x) => x.kind === 'unknown')) return null;
@@ -1370,6 +1395,23 @@ export const TEXT_MORE_NOTE = 'Showing the first 60 words.';
  * they use is a result with alt: true, placed by where it starts in the text (29.3: after the chosen word that starts
  * at the same character); it carries altHead (the split's pieces) unless the item above it is of the same split.
  */
+/**
+ * SPEC 39.6: the other words records that have the text piece of `seg` (2 or more characters, a true match) as a written
+ * form, frequency band P up to HOMOGRAPH_MAX_P, best rank first, at most HOMOGRAPH_MAX.
+ */
+export const HOMOGRAPH_MAX = 2;
+export const HOMOGRAPH_MAX_P = 11;
+function homographs(store, ctx, seg) {
+  if (seg.kind !== 'word' || seg.pack !== 'words' || seg.rule !== 1 || seg.via || seg.counter || Array.from(seg.text).length < 2) return [];
+  const ks = store.keySpace('words', 'k');
+  const i = ks ? ks.find(seg.text) : -1;
+  if (i < 0) return [];
+  const rank = (id) => store.rank('words', id, ctx.ranking);
+  return Array.from(ks.idsOf(i))
+    .filter((id) => id !== seg.id && (store.getRecord('words', id).k || []).includes(seg.text) && pRank(rank(id)) <= HOMOGRAPH_MAX_P)
+    .sort((a, b) => rank(a) - rank(b) || a - b)
+    .slice(0, HOMOGRAPH_MAX);
+}
 function textGroup(store, ctx, typed, readings = []) {
   // SPEC 34.13: the first render lists the first 60 words; "Show more words" asks again with ctx.textAll (every word)
   const max = ctx.textAll ? Infinity : TEXT_SEGMENTS_MAX;
@@ -1406,6 +1448,9 @@ function textGroup(store, ctx, typed, readings = []) {
       r.base = seg.base;
       const head = (rec.k || []).includes(seg.base) ? seg.base : ((rec.k || [])[0] || seg.base);
       r.note = String(seg.via).startsWith(REDUP) && seg.word ? REDUP_NOTE(head, true) : viaNote(seg.text, head + (seg.suru ? 'する' : ''), seg.via);
+      // SPEC 39.1 - 39.3
+      if (seg.via === STEM_PARTICLE) r.note = stemParticleNote(head, seg.particle);
+      else if (seg.via === OKURI_DROPPED || seg.via === KANJI_SPELLING) r.note = spellingNote(seg.text, seg.base, seg.via);
     } else if (seg.rule === 5) { // SPEC 30
       r.base = seg.base;
       r.via = 'mixed';
@@ -1454,10 +1499,28 @@ function textGroup(store, ctx, typed, readings = []) {
     }
     lastAi = e.ai;
     results.push(r);
+    // SPEC 39.6: other common entries with the same written form (素振り = そぶり and すぶり) are shown, not only counted
+    if (e.ai < 0 && !r.fn) {
+      for (const id of homographs(store, ctx, e.seg)) {
+        const k2 = `words:${id}`;
+        if (itemOf.has(k2)) continue;
+        itemOf.set(k2, results.length);
+        const r2 = resultOf({ ...e.seg, id, others: 0 });
+        delete r2.stems;
+        r2.others = 0;
+        r2.homograph = true;
+        r.others = Math.max(0, r.others - 1);
+        results.push(r2);
+      }
+    }
   }
   // SPEC 32.3: the words of a kana reading given in brackets, after the main words, under their own label
   const readLines = [];
+  // SPEC 39.5: a reading of part of a word (諌(いさ)める, 古馴(な)染(じみ)) is no word of its own: its line is left out
+  const partOfWord = (rd) => rd.at !== undefined && segments.some((x) => (x.kind === 'word' || x.kind === 'vocab') &&
+    x.start < rd.at + rd.len && x.end > rd.at && (x.start < rd.at || x.end > rd.at + rd.len));
   for (const rd of readings) {
+    if (partOfWord(rd)) continue;
     const part = segmentText(store, rd.reading, { ranking: ctx.ranking, wordLimit: 0 });
     const chips = [];
     let first = true;

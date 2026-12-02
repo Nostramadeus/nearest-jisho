@@ -509,7 +509,7 @@ export function textGroupHtml(g, gi, opts = {}) {
   for (const rd of g.readings || []) html += `<p class="readline">${esc(READING_LINE)} <span lang="ja">${chips(rd.chips)}</span></p>`;
   for (const n of g.notes || (g.note ? [g.note] : [])) html += `<p class="textnote">${esc(n)}</p>`;
   // SPEC 37.3: the pieces nothing knows, each with its lookup links (small)
-  const lost = [...new Set((g.segments || []).filter((x) => x.kind === 'unknown' && Array.from(x.text).length >= 2).map((x) => x.text))].slice(0, 5);
+  const lost = lookupWords(g.segments || []);
   for (const w of lost) html += `<p class="textnote lookup">Not found: <span lang="ja">${esc(w)}</span>. ${lookupLineHtml(w)}</p>`;
   g.results.forEach((h, i) => {
     if (h.altHead) html += `<p class="altsub">${ALT_WORDS_HEAD} <span lang="ja">${esc(h.altHead)}</span></p>`;
@@ -532,6 +532,21 @@ export function textGroupHtml(g, gi, opts = {}) {
   return html + '</section>';
 }
 export const TEXT_MORE_BUTTON = 'Show more words';
+
+/**
+ * SPEC 37.3 / 39.8: the pieces of line 1 that get a "Not found: X. Try to search on ..." line, at most 5: every unknown
+ * piece of 2 or more characters, and every run of 2 or more neighbouring one-kanji words (穀 + 米: mostly a compound we lack).
+ */
+export function lookupWords(segments) {
+  const out = segments.filter((x) => x.kind === 'unknown' && Array.from(x.text).length >= 2).map((x) => x.text);
+  let run = '';
+  for (const x of [...segments, { kind: 'end', text: '' }]) {
+    if (x.kind === 'word' && /^\p{Script=Han}$/u.test(x.text)) { run += x.text; continue; }
+    if (Array.from(run).length >= 2) out.push(run);
+    run = '';
+  }
+  return [...new Set(out)].slice(0, 5);
+}
 
 export const READING_LINE = 'Reading given in the text:';
 

@@ -83,8 +83,12 @@ test('32.2 a kanji that matches no word gets its kanji row (meanings, on / kun r
 });
 
 test('32.3 kana in brackets after a kanji is a reading: its words follow the main words', () => {
-  assert.deepEqual(bracketReadings('氷霜撃(アイシクルブレイク)'), [{ base: '氷霜撃', reading: 'アイシクルブレイク' }]);
-  assert.deepEqual(bracketReadings('撃（げき）と撃《げき》'), [{ base: '撃', reading: 'げき' }]);
+  assert.deepEqual(bracketReadings('氷霜撃(アイシクルブレイク)'), [{ base: '氷霜撃', reading: 'アイシクルブレイク', at: 0, len: 3 }]);
+  assert.deepEqual(bracketReadings('撃（げき）と撃《げき》'), [{ base: '撃', reading: 'げき', at: 0, len: 1 }]);
+  // SPEC 39.5: positions count in the text without the brackets
+  assert.deepEqual(bracketReadings('古馴(な)染(じみ)。').map((x) => [x.base, x.at, x.len]), [['古馴', 0, 2], ['染', 2, 1]]);
+  assert.deepEqual(bracketReadings(' それを諌(いさ)める').map((x) => [x.base, x.at, x.len]), [['諌', 3, 1]]);
+  assert.deepEqual(bracketReadings('彼は｜漢字《かんじ》で').map((x) => [x.base, x.at, x.len]), [['漢字', 2, 2]]);
   assert.deepEqual(bracketReadings('撃(attack)'), []); // not kana: unchanged (SPEC 31)
   assert.deepEqual(bracketReadings('ボディ(ぼでぃ)'), []); // not after a kanji
   const g = full('尻の撃(ボディを)').groups[0];
@@ -179,4 +183,13 @@ test('32.8 masu-stem endings after a derived stem: しょぼつかせながら',
     assert.equal(head(h), 'しょぼつく', q);
     assert.equal(h.via, 'causative + while (-nagara)', q);
   }
+});
+
+// SPEC 39.8: neighbouring one-kanji words get the lookup line as one joined word
+test('lookupWords: runs of one-kanji words and long unknown pieces', async () => {
+  const { lookupWords } = await import('../app/render.js');
+  const w = (text) => ({ kind: 'word', text });
+  assert.deepEqual(lookupWords([w('穀'), w('米'), w('だ')]), ['穀米']);
+  assert.deepEqual(lookupWords([w('米'), w('を'), w('研ぐ')]), []);
+  assert.deepEqual(lookupWords([{ kind: 'unknown', text: 'ぶいぶ' }, w('男'), { kind: 'sep', text: '。' }, w('女')]), ['ぶいぶ']);
 });
