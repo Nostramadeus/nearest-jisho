@@ -425,6 +425,7 @@ const STUDY = [
   ['お食べ下さい', (r) => !groupOf(r, 'text').segments.some((x) => x.text === 'お食'), '39.3 お食べ: no お食 piece'],
   ['お出になりました', (r) => !groupOf(r, 'text').segments.some((x) => x.text === 'お出'), '39.3 お出: never おい'],
   ['取り引きがある', (r) => splitIs(['取り引き', 'が', 'ある'])(r), '39.2 取り引き stays whole'],
+  ['成績の安売りや大学教師のレベルが低い', (r) => !groupOf(r, 'text').alts.some((x) => x.chips.some((c) => c.text === 'のレ')), '39.9 (owner) no のレ / ベル split out of のレベル'],
   ['お痛', (r) => firstIs('おいた')(r) && rowsOf(r)[0].note === 'お痛 is おいた written with kanji that read that way', '39.3 search お痛: おいた'],
 ];
 /** "Words in this text" item of one segment. */

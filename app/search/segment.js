@@ -300,11 +300,30 @@ const EXTRA = { 1: 0, 2: 4, 3: 6, 4: 8, 5: 8, 6: 4, 7: 4, 8: 2 };
  * Candidate records of one edge: the first matching rule 1, 2, 3, 5 (one-kana rule applied), else 4 (names, L >= 2).
  * refuse5(cands): the rule-5 candidates to drop (SPEC 32.7); when none is left, rule 4 is tried.
  */
-function edgeCands(store, s, L, mixed, at, refuse5, ranking, after = []) {
+/**
+ * SPEC 39.9: a piece that holds both hiragana and katakana is mostly a particle glued to a katakana word (のレ out of
+ * のレベル, はイ out of はイタリア, にブラシ, シロと, アの out of ドアの). It is taken
+ * (a) as its own entry spelled exactly so (おバカ; not through its hiragana form: シロと is not 素人);
+ * (b) by another rule (バグってる, 臭いものにフタ) only when it does not start inside a katakana run, and, when hiragana runs into
+ *     katakana in it, when it cuts no katakana run at its end and has 2 or more characters before its first katakana.
+ */
+const HIRA_KATA_RE = /[ぁ-ゖ][ァ-ヺ]/;
+const KATA_CH_RE = /^[ァ-ヺー]$/;
+const mixedKana = (s) => HIRA_RE.test(s) && KATA_RE.test(s);
+function mixedKanaOk(store, s, before, after, c) {
+  if (c.rule === 1) return c.pack === 'words' && ['k', 'r'].some((f) => (store.getRecord(c.pack, c.id)[f] || []).includes(s));
+  const ch = Array.from(s);
+  if (KATA_CH_RE.test(before || '') && KATA_CH_RE.test(ch[0])) return false;
+  if (!HIRA_KATA_RE.test(s)) return true;
+  return !KATA_CH_RE.test(after[0] || '') && ch.findIndex((x) => KATA_CH_RE.test(x)) >= 2;
+}
+function edgeCands(store, s, L, mixed, at, refuse5, ranking, after = [], before = '') {
+  const hk = mixedKana(s);
   let c = oneKanaFilter(store, s, rulesOneToThree(store, s, mixed, at, ranking, after));
+  if (hk) c = c.filter((x) => mixedKanaOk(store, s, before, after, x));
   if (c.length && c[0].rule === 5 && refuse5) c = refuse5(c);
   if (c.length) return c;
-  if (L >= 2 && store.has('names')) return exact(store, 'names', s).map((id) => ({ pack: 'names', id, rule: 4 }));
+  if (!hk && L >= 2 && store.has('names')) return exact(store, 'names', s).map((id) => ({ pack: 'names', id, rule: 4 }));
   return [];
 }
 
@@ -557,7 +576,7 @@ function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false
     const maxL = Math.min(SEGMENT_MAX_LEN, n - k);
     for (let L = 1; L <= maxL; L++) {
       const s = chars.slice(from + k, from + k + L).join('');
-      const cands = edgeCands(store, s, L, mixed.size ? mixed : null, k * 64 + L, refuseAt(k, s, L), ranking, chars.slice(from + k + L, to));
+      const cands = edgeCands(store, s, L, mixed.size ? mixed : null, k * 64 + L, refuseAt(k, s, L), ranking, chars.slice(from + k + L, to), k > 0 ? chars[from + k - 1] : '');
       // SPEC 37: no word by rule 1, 2, 3, 5, 6 (a name does not count): a word of the vocab list
       if (!noVocab && store.vocab && L >= 2 && (!cands.length || cands[0].rule === 4)) {
         const ve = vocabEdge(store, s, L, chars, from, k);
