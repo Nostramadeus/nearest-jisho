@@ -1437,3 +1437,24 @@ Checked old against new splits on every third Tatoeba sentence of the sent pack 
   katakana in it, when it cuts no katakana run at its end and has 2 or more characters before its first katakana. No name match.
 - Tatoeba (36,730, against 2b3b699): 390 splits changed; pieces of a particle + katakana 232 -> 0 (の / レンガ, に / ブラシ,
   は / オレンジ were のレン / ガ, にブラシ, はオレン / ジ). 23 still look poor: foreign names no pack has (リ / ンダ, ス / ミス), as before.
+
+## 40. Short sound words; one colour per other split (added 2026-12-04, owner)
+
+### 40.1 Short sound words (`soundWordOf` in engine.js)
+- Report: ダボッとした小さなメイド服を着ている. ダボッ was recognised (SudachiDict) but had no meaning; its standard spelling
+  だぼ led to 太枘 (dowel), a different word. JMdict has だぼだぼ (loose-fitting) but not ダボッ / ダボッと.
+- Rule: a SudachiDict list word tagged adverb or interjection, all kana, written X + っ or X + っと, links to XX when the words
+  pack has XX with a sense tagged on-mim (onomatopoeic or mimetic). Only those records are shown (at most 3). The link replaces
+  the standard-spelling link. The row says: "Not in our dictionaries. ダボッ is the short, one-time form of the sound word
+  だぼだぼ; the meaning is close:".
+- This is no invented doubling (35.8): the short word is attested (SudachiDict) and XX is a dictionary entry.
+- Size (data of 2026-12-04): 955 list words have the shape, 276 get a link. Every 5th one was read by hand: all related
+  (がばっ = がばがば, ぶるっ = ぶるぶる, ぎりっ = ぎりぎり, こりっ = こりこり). Nouns (コット, イカット) and kanji doublings
+  without on-mim (刻々 for こくっ, 暗々 for あんっ) are left out.
+- Not covered: a short sound word that SudachiDict lacks too (it is not recognised at all).
+
+### 40.2 One colour per other way to split
+- Owner: the green bar felt like "this is the right one". Green now means only the main split.
+- Other split number i (0-based) uses colour i mod 4: blue, orange, purple, pink (lighter in dark mode). The colour is the left bar
+  of its line under "Other ways to split", of its "Other split:" label, and of each word card only it uses. `altIdx` on the
+  result = the split's index in `alts`.

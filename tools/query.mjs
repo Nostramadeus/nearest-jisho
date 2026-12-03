@@ -109,7 +109,7 @@ function show(q) {
       for (const a of g.alts || []) console.log(`   or:    ${a.chips.map((x) => `[${x.text}]`).join('')}  instead of ${a.instead.join(' / ')}`);
       for (const rd of g.readings || []) console.log(`   reading given in the text: ${line(rd.chips)}`); // SPEC 32.3
       for (const h of g.results) { // SPEC 32.2: kanji rows
-        if (h.pack === 'vocab') { console.log(`   ${h.segment} -> vocab: ${h.vocab.form} (${h.vocab.reading}) ${h.vocab.pos}${h.vocab.norm ? ' = ' + h.vocab.norm : ''}${h.vocab.via ? ' via ' + h.vocab.via : ''}`); continue; }
+        if (h.pack === 'vocab') { console.log(`   ${h.segment} -> vocab: ${h.vocab.form} (${h.vocab.reading}) ${h.vocab.pos}${h.vocab.norm ? ' = ' + h.vocab.norm : ''}${h.vocab.via ? ' via ' + h.vocab.via : ''}${h.sound ? ' sound word of ' + h.sound : ''}`); continue; }
         if (h.pack === 'kanji') console.log(`   ${h.kanji} -> kanji: ${h.kd.m.slice(0, 4).join(', ')}; on ${h.kd.on.join('、')}; kun ${h.kd.kun.join('、')}`);
       }
       for (const x of g.segments) {
@@ -427,6 +427,11 @@ const STUDY = [
   ['取り引きがある', (r) => splitIs(['取り引き', 'が', 'ある'])(r), '39.2 取り引き stays whole'],
   ['成績の安売りや大学教師のレベルが低い', (r) => !groupOf(r, 'text').alts.some((x) => x.chips.some((c) => c.text === 'のレ')), '39.9 (owner) no のレ / ベル split out of のレベル'],
   ['お痛', (r) => firstIs('おいた')(r) && rowsOf(r)[0].note === 'お痛 is おいた written with kanji that read that way', '39.3 search お痛: おいた'],
+  // SPEC 40: short sound words link to their doubled form
+  ['ダボッとした小さなメイド服を着ている', (r) => { const h = textItem(r, 'ダボッ'); return !!h && h.sound === 'だぼだぼ' && store.getRecord('words', h.stems[0].id).r.includes('だぼだぼ'); }, '40.1 (owner) ダボッ = short form of だぼだぼ (not だぼ, dowel)'],
+  ['ぐんっと伸びた', (r) => textItem(r, 'ぐんっと')?.sound === 'ぐんぐん', '40.1 ぐんっと = ぐんぐん'],
+  ['コットを買う', (r) => !rowsOf(r).concat(groupOf(r, 'text')?.results || []).some((h) => h.sound), '40.1 a noun ending in ット (コット) is no sound word'],
+  ['他方、成績評価の甘い授業が高く評価されたり、人気取りに走る教師が出たりし', (r) => { const g = groupOf(r, 'text'); return g.results.filter((h) => h.alt).every((h) => h.altIdx >= 0 && h.altIdx < g.alts.length); }, '40.2 (owner) every other-split word knows its split (colour)'],
 ];
 /** "Words in this text" item of one segment. */
 function textItem(r, seg) {

@@ -99,10 +99,10 @@ test('rendered rows and the label above the extra words', () => {
   const g = textGroup(store, 'くるまでまつ');
   for (const h of g.results) h.rec = store.getRecord(h.pack, h.id);
   const html = groupsHtml([g]);
-  assert.match(html, /<\/p><div class="altsplits"><p class="althead">Other ways to split:<\/p><p class="altline"><span lang="ja"><button type="button" class="chip" data-item="1">くる<\/button><button type="button" class="chip" data-item="2">まで<\/button><\/span> <span class="instead">instead of <span lang="ja">くるま \/ で<\/span><\/span><\/p><\/div><p class="textnote">/);
-  assert.match(html, /<p class="altsub">Other split: <span lang="ja">くる \/ まで<\/span><\/p><div class="titem alt" id="t-1">/);
-  assert.equal(html.match(/class="altsub"/g).length, 1);
-  assert.match(html, /<div class="titem alt" id="t-2"><a class="fnrow"/);
+  assert.match(html, /<\/p><div class="altsplits"><p class="althead">Other ways to split:<\/p><p class="altline ac0"><span lang="ja"><button type="button" class="chip" data-item="1">くる<\/button><button type="button" class="chip" data-item="2">まで<\/button><\/span> <span class="instead">instead of <span lang="ja">くるま \/ で<\/span><\/span><\/p><\/div><p class="textnote">/);
+  assert.match(html, /<p class="altsub ac0">Other split: <span lang="ja">くる \/ まで<\/span><\/p><div class="titem alt ac0" id="t-1">/);
+  assert.equal(html.match(/class="altsub ac0"/g).length, 1);
+  assert.match(html, /<div class="titem alt ac0" id="t-2"><a class="fnrow"/);
   assert.match(html, /<div class="titem" id="t-3"><a class="fnrow"/);
   assert.match(html, /<div class="titem" id="t-4"><article class="card"/);
   const g3 = textGroup(store, '学校でまつ');

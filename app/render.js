@@ -315,6 +315,8 @@ export function lookupLineHtml(word) {
 }
 export const VOCAB_NOTE = 'A real word, but our dictionaries have no definition for it.';
 export const VOCAB_NORM_NOTE = 'Not in our dictionaries. SudachiDict gives this standard spelling:';
+/** SPEC 40: a short sound word (ダボッ) with its doubled form (だぼだぼ) in the dictionary. */
+export const vocabSoundNote = (form, dbl) => `Not in our dictionaries. <span lang="ja">${esc(form)}</span> is the short, one-time form of the sound word <span lang="ja">${esc(dbl)}</span>; the meaning is close:`;
 const VOCAB_POS = { n: 'Noun', pn: 'Pronoun', na: 'Na-adjective', adv: 'Adverb', int: 'Interjection', adn: 'Pre-noun adjectival', conj: 'Conjunction', v: 'Verb', v1: 'Ichidan verb', v5: 'Godan verb', adj: 'I-adjective' };
 /** SPEC 37: row of a word our dictionaries lack, with the lookup links in normal size. */
 export function vocabRowHtml(h) {
@@ -323,7 +325,7 @@ export function vocabRowHtml(h) {
   const known = (h.stems || []).length > 0;
   return `<div class="vrow"><p><span class="seg" lang="ja">${esc(v.form)}</span>${kana} <span class="pos">${esc(VOCAB_POS[v.pos] || '')}</span></p>` +
     (v.via ? `<p class="info"><span lang="ja">${esc(h.segment)}</span> is the ${esc(v.via)} form of <span lang="ja">${esc(v.form)}</span></p>` : '') +
-    `<p>${known ? VOCAB_NORM_NOTE : VOCAB_NOTE}</p>` + (h.stems || []).map((st) => { const x = partRow(st); return `<a class="fnrow part" href="${esc(entryHash(x.addr))}"><span class="seg" lang="ja">${esc(x.head)}</span>${x.reading ? ` <span class="kana" lang="ja">${esc(x.reading)}</span>` : ''}${x.gloss ? ` <span class="info">${esc(x.gloss)}</span>` : ''}</a>`; }).join('') +
+    `<p>${h.sound ? vocabSoundNote(v.form, h.sound) : known ? VOCAB_NORM_NOTE : VOCAB_NOTE}</p>` + (h.stems || []).map((st) => { const x = partRow(st); return `<a class="fnrow part" href="${esc(entryHash(x.addr))}"><span class="seg" lang="ja">${esc(x.head)}</span>${x.reading ? ` <span class="kana" lang="ja">${esc(x.reading)}</span>` : ''}${x.gloss ? ` <span class="info">${esc(x.gloss)}</span>` : ''}</a>`; }).join('') +
     `<p class="lookup">${lookupLineHtml(v.form)}</p></div>`;
 }
 
@@ -487,6 +489,9 @@ export function updateBarHtml(state) {
  * it starts in the text (class "alt"), under the small label "Other split: <pieces>" (once per run of such words).
  */
 export const ALT_HEAD = 'Other ways to split:';
+/** SPEC 40.2: one colour per other split (4 colours, then they repeat); none of them is the green of the main split. */
+export const ALT_COLOURS = 4;
+const altCls = (i) => `ac${(i || 0) % ALT_COLOURS}`;
 export const ALT_WORDS_HEAD = 'Other split:';
 export function textGroupHtml(g, gi, opts = {}) {
   const words = g.wordCount || g.results.length;
@@ -500,8 +505,8 @@ export function textGroupHtml(g, gi, opts = {}) {
   }).join('');
   html += '<p class="textline" lang="ja">' + chips(g.segments || []) + '</p>';
   if (g.alts && g.alts.length) {
-    html += `<div class="altsplits"><p class="althead">${ALT_HEAD}</p>` + g.alts.map((a) =>
-      '<p class="altline"><span lang="ja">' +
+    html += `<div class="altsplits"><p class="althead">${ALT_HEAD}</p>` + g.alts.map((a, ai) =>
+      `<p class="altline ${altCls(ai)}"><span lang="ja">` +
       a.chips.map((x) => `<button type="button" class="chip" data-item="${x.item}">${esc(x.text)}</button>`).join('') +
       `</span> <span class="instead">instead of <span lang="ja">${esc(a.instead.join(' / '))}</span></span></p>`).join('') + '</div>';
   }
@@ -512,9 +517,9 @@ export function textGroupHtml(g, gi, opts = {}) {
   const lost = lookupWords(g.segments || []);
   for (const w of lost) html += `<p class="textnote lookup">Not found: <span lang="ja">${esc(w)}</span>. ${lookupLineHtml(w)}</p>`;
   g.results.forEach((h, i) => {
-    if (h.altHead) html += `<p class="altsub">${ALT_WORDS_HEAD} <span lang="ja">${esc(h.altHead)}</span></p>`;
+    if (h.altHead) html += `<p class="altsub ${altCls(h.altIdx)}">${ALT_WORDS_HEAD} <span lang="ja">${esc(h.altHead)}</span></p>`;
     if (h.readingHead) html += `<p class="altsub">${esc(h.readingHead)}</p>`;
-    html += `<div class="titem${h.alt ? ' alt' : ''}${h.fromReading ? ' reading' : ''}" id="t-${i}">`;
+    html += `<div class="titem${h.alt ? ' alt ' + altCls(h.altIdx) : ''}${h.fromReading ? ' reading' : ''}" id="t-${i}">`;
     if (h.pack === 'kanji') html += kanjiRowHtml(h);
     else if (h.pack === 'vocab') html += vocabRowHtml(h);
     else if (h.fn) html += functionRowHtml(h);

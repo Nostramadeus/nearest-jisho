@@ -244,8 +244,17 @@ rt { font-size: 12px; color: var(--dim); font-weight: 400; }
 .althead { margin: 0; font-size: 12px; color: var(--dim); }
 .altline { margin: 0; font-size: 18px; line-height: 1.9; }
 .altline .instead { font-size: 12px; color: var(--dim); margin-left: 6px; }
-.altsub { margin: 0; padding: 6px 16px 4px 13px; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--line); border-left: 3px solid var(--acc); }
-.titem.alt { border-left: 3px solid var(--acc); }
+/* SPEC 40.2: one colour per other way to split; green stays the main split's colour */
+.ac0 { --altc: #2f6fd0; } .ac1 { --altc: #c96a12; } .ac2 { --altc: #8a4fd0; } .ac3 { --altc: #c2387e; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ac0 { --altc: #6fa3f5; } :root:not([data-theme="light"]) .ac1 { --altc: #f0a35a; }
+  :root:not([data-theme="light"]) .ac2 { --altc: #b48cf0; } :root:not([data-theme="light"]) .ac3 { --altc: #ec7fb5; }
+}
+:root[data-theme="dark"] .ac0 { --altc: #6fa3f5; } :root[data-theme="dark"] .ac1 { --altc: #f0a35a; }
+:root[data-theme="dark"] .ac2 { --altc: #b48cf0; } :root[data-theme="dark"] .ac3 { --altc: #ec7fb5; }
+.altsub { margin: 0; padding: 6px 16px 4px 13px; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--line); border-left: 3px solid var(--altc, var(--dim)); }
+.titem.alt { border-left: 3px solid var(--altc, var(--dim)); }
+.altline { border-left: 3px solid var(--altc, var(--dim)); padding-left: 6px; margin-left: -9px; }
 .textnote { margin: 0; padding: 4px 16px; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--line); }
 .titem .others { margin: 0; padding: 0 16px 10px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .fnrow { display: block; padding: 8px 16px; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; }

@@ -1495,6 +1495,7 @@ function textGroup(store, ctx, typed, readings = []) {
     const r = resultOf(e.seg);
     if (e.ai >= 0) {
       r.alt = true;
+      r.altIdx = e.ai; // SPEC 40.2: colour of its split
       if (e.ai !== lastAi) r.altHead = alts[e.ai].segments.map((x) => x.text).join(' / ');
     }
     lastAi = e.ai;
@@ -1572,6 +1573,9 @@ function textGroup(store, ctx, typed, readings = []) {
  */
 function vocabHit(store, ctx, v, segment) {
   const h = { pack: VOCAB, id: -1, vocab: v, tier: 0, cost: 0, via: null, space: 'k', key: v.form, hl: null, segment, others: 0, fn: false };
+  // SPEC 40: a sound word written short (ダボッ, ぐんっと) links to its doubled form when JMdict has that as a sound word
+  const snd = soundWordOf(store, ctx, v);
+  if (snd) { h.sound = snd.form; h.stems = snd.ids.slice(0, 3).map((id) => ({ pack: 'words', id, text: snd.form })); return h; }
   const ks = v.norm ? store.keySpace('words', 'k') : null;
   const i = ks ? ks.find(v.norm) : -1;
   if (i >= 0) {
@@ -1579,6 +1583,25 @@ function vocabHit(store, ctx, v, segment) {
     h.stems = ids.slice(0, 3).map((id) => ({ pack: 'words', id, text: v.norm }));
   }
   return h;
+}
+
+/**
+ * SPEC 40: the doubled sound word behind a short one. A list word of SudachiDict tagged adverb or interjection, written
+ * X + っ or X + っと (ダボッ, ぐんっと), maps to XX (だぼだぼ) when the words pack has XX with a sense tagged on-mim
+ * (onomatopoeic or mimetic). Only those records are kept. { form: XX, ids } or null.
+ */
+export function soundWordOf(store, ctx, v) {
+  if (v.pos !== 'adv' && v.pos !== 'int') return null;
+  const m = /^(.+?)(っと|っ)$/.exec(toHiragana(String(v.form).normalize('NFKC')));
+  if (!m || !Array.from(m[1]).every((ch) => isKana(ch.codePointAt(0)))) return null;
+  const form = m[1] + m[1];
+  const ks = store.keySpace('words', 'k');
+  const i = ks.find(form);
+  if (i < 0) return null;
+  const ids = Array.from(ks.idsOf(i)).filter((id) => (store.getRecord('words', id).s || []).some((x) => (x.m || []).includes('on-mim')));
+  if (!ids.length) return null;
+  ids.sort((a, b) => store.rank('words', a, ctx.ranking) - store.rank('words', b, ctx.ranking) || a - b);
+  return { form, ids };
 }
 
 function countTier(map, maxTier) {
