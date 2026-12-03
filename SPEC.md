@@ -1430,7 +1430,7 @@ Checked old against new splits on every third Tatoeba sentence of the sent pack 
   like an unknown piece (`lookupWords` in render.js; at most 5 lines).
 
 ### 39.9 Pieces that mix hiragana and katakana (added 2026-12-03, owner's screenshot)
-- 大学教師のレベル offered  (のレ as the imperative of 乗る). A piece holding both hiragana and katakana is
+- 大学教師のレベル offered "Other split: のレ / ベル" (のレ as the imperative of 乗る). A piece holding both hiragana and katakana is
   mostly a particle glued to a katakana word (のレ, はイ, にブラシ, シロと, アの out of ドアの). It is taken only
   (a) as its own entry spelled exactly so (おバカ; not through its hiragana form: シロと is not 素人), or
   (b) by another rule (バグってる, 臭いものにフタ) when it does not start inside a katakana run, and, when hiragana runs into
