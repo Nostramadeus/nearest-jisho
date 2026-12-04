@@ -1,7 +1,7 @@
 // Words in a pasted text (SPEC 17.2 / 17.3). Pure module: runs in the worker and in node.
 // Lowest-total-weight split (SPEC 19.1): common words win over rare ones; it can still be wrong (stated in the note).
 import { toHiragana, isKana } from './romaji.js';
-import { deinflect, posBits, isDerivedLabel, redupWordOk, voicedRedup, REDUP, T } from './deinflect.js';
+import { ADJ_CUT, deinflect, posBits, isDerivedLabel, redupWordOk, voicedRedup, REDUP, T } from './deinflect.js';
 import { idiomCands } from './idioms.js';
 import { doublingAttested, stemNouns } from './stems.js';
 import { pRank } from './cost.js';
@@ -321,6 +321,9 @@ function edgeCands(store, s, L, mixed, at, refuse5, ranking, after = [], before 
   const hk = mixedKana(s);
   let c = oneKanaFilter(store, s, rulesOneToThree(store, s, mixed, at, ranking, after));
   if (hk) c = c.filter((x) => mixedKanaOk(store, s, before, after, x));
+  // SPEC 41.1: an adjective cut short (うまっ) ends its run: 気分がいっそう is no 気分がいい cut short
+  // and it is never combined with another rule (得たって is no 得がたい with が left out, cut short)
+  c = c.filter((x) => !String(x.via || '').includes(ADJ_CUT) || (x.via === ADJ_CUT && !after.length));
   if (c.length && c[0].rule === 5 && refuse5) c = refuse5(c);
   if (c.length) return c;
   if (!hk && L >= 2 && store.has('names')) return exact(store, 'names', s).map((id) => ({ pack: 'names', id, rule: 4 }));
@@ -483,6 +486,15 @@ function suffixAfterNoun(store, path) {
 
 /** SPEC 34.15: ASCII or full-width digit. */
 export const isDigit = (ch) => /^[0-9０-９]$/.test(ch);
+/** SPEC 41.1: the run ends in one っ / ッ, and the 1 to 4 characters before it + っ are an i-adjective cut short. */
+function adjCutTail(store, chars, from, k, to) {
+  if (to - (from + k) !== 1 || !/^[っッ]$/.test(chars[from + k])) return false;
+  for (let L = 1; L <= Math.min(4, k); L++) {
+    const s = chars.slice(from + k - L, to).join('');
+    if (deinflectCands(store, 'words', s, 2).some((c) => c.via === ADJ_CUT)) return true;
+  }
+  return false;
+}
 /** SPEC 34.6: a run-final glottal stop or lengthening mark (やめろっ, 待ってー) is a separator when no word takes it. */
 const TAIL_RE = /^[っッーｰ〜～]+$/;
 /** SPEC 34.15 / 34.21: kanji numerals that start a number + counter piece like digits do (三人, 十分 -> also 十 + 分). */
@@ -572,7 +584,8 @@ function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false
       counterEdges(store, chars, from, k, e - k, n, ranking, edges);
     }
     // SPEC 34.6: the run-final tail as a separator (weight 0)
-    if (k > digits && k === tailAt) edges[k].push({ L: n - k, w: 0, seg: { kind: 'sep', text: chars.slice(from + k, to).join('') } });
+    // SPEC 41.1: not when the tail is one っ that an i-adjective takes (うまっ, すごっ = うまい, すごい cut short)
+    if (k > digits && k === tailAt && !adjCutTail(store, chars, from, k, to)) edges[k].push({ L: n - k, w: 0, seg: { kind: 'sep', text: chars.slice(from + k, to).join('') } });
     const maxL = Math.min(SEGMENT_MAX_LEN, n - k);
     for (let L = 1; L <= maxL; L++) {
       const s = chars.slice(from + k, from + k + L).join('');

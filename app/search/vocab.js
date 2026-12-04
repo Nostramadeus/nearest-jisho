@@ -1,6 +1,6 @@
 // Words our dictionaries lack (SPEC 37): the list of SudachiDict words without a definition. Pure: worker and node.
 import { toHiragana, isKana } from './romaji.js';
-import { deinflect, isDerivedLabel, T } from './deinflect.js';
+import { deinflect, isDerivedLabel, ADJ_CUT, T } from './deinflect.js';
 
 export const VOCAB = 'vocab';
 export const VOCAB_FILE = 'vocab.json';
@@ -40,7 +40,8 @@ export function vocabFind(store, s, { sameScript = false } = {}) {
   }
   const input = allKana(s) ? toHiragana(s) : s;
   for (const c of deinflect(input)) {
-    if (!c.via.length || c.any || c.suru || c.via.some(isDerivedLabel) || Array.from(c.form).length < 3) continue;
+    // SPEC 41.1: no cut-short adjective of the list (はじっ is not はじい): the list has no meanings to check it against
+    if (!c.via.length || c.any || c.suru || c.via.some(isDerivedLabel) || c.via.includes(ADJ_CUT) || Array.from(c.form).length < 3) continue;
     const e = vocabExact(store, c.form).find((x) => (BITS[x.pos] || 0) & c.type);
     if (e) return { ...e, via: c.via.join(' + ') };
   }

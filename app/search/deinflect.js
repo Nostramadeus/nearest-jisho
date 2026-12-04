@@ -37,6 +37,8 @@ export function posBits(tag) {
   return 0;
 }
 
+/** SPEC 41.1: label of an i-adjective cut short with っ (寒っ, うまっ). */
+export const ADJ_CUT = 'exclamation (stem + っ)';
 const N = {
   polite: 'polite', politePast: 'polite past', politeNeg: 'polite negative', politePastNeg: 'polite past negative',
   politeVol: 'polite volitional', te: 'te-form', past: 'past', neg: 'negative', negPast: 'negative past',
@@ -58,6 +60,10 @@ const N = {
   nakya: 'must (-nakya)', nakucha: 'must (-nakucha)', ee: 'colloquial (-ee)',
   // SPEC 34.9: masu-stem compounds
   nikui: 'hard to (-nikui)', yasui: 'easy to (-yasui)', ppanashi: 'left as it is (-ppanashi)',
+  // SPEC 41: spoken, rough, old and Kansai forms
+  adjCut: ADJ_CUT, yagaru: 'rude (-yagaru)', zaru: 'cannot help but (-zaru wo enai)',
+  neba: 'if not / must (-neba)', mai: "won't / probably not (-mai)", kka: "shall we? (-kka = -ou ka)",
+  hen: 'negative, Kansai (-hen)', henPast: 'negative past, Kansai (-hen katta)', mouta: 'completed, Kansai (-te mouta = -te shimatta)',
 };
 /**
  * Stem suffixes (SPEC 32.6): each has its own label, and the note names the base word + the label
@@ -119,6 +125,7 @@ function stemForms(stem, to, cout) {
   r(stem + 'にくい', to, T.INIT | T.ADJ, cout, N.nikui);
   r(stem + 'やすい', to, T.INIT | T.ADJ, cout, N.yasui);
   r(stem + 'っぱなし', to, T.INIT, cout, N.ppanashi);
+  r(stem + 'やがる', to, T.V5, cout, N.yagaru); // SPEC 41.2: 食べやがって
 }
 // Forms built on the te-form / ta-form.
 function teForms(te, ta, to, cout) {
@@ -138,6 +145,8 @@ function teForms(te, ta, to, cout) {
   r(t0 + (voiced ? 'どく' : 'とく'), to, T.V5, cout, N.toku);
   r(t0 + (voiced ? 'じまう' : 'ちまう'), to, T.V5, cout, N.chimau);
   r(te + 'く', to, T.V5 | T.V5KS, cout, N.teku);
+  r(te + 'もうた', to, T.INIT, cout, N.mouta); // SPEC 41.5: やらかしてもうた
+  r(te + 'もた', to, T.INIT, cout, N.mouta);
 }
 // Forms built on the negative stem (a-stem).
 function negForms(a, to, cout) {
@@ -147,6 +156,12 @@ function negForms(a, to, cout) {
   r(a + 'ないで', to, T.INIT, cout, N.naide); // SPEC 34.2
   r(a + 'なきゃ', to, T.INIT, cout, N.nakya); // SPEC 34.6
   r(a + 'なくちゃ', to, T.INIT, cout, N.nakucha);
+  // SPEC 41.2 / 41.3 / 41.5
+  r(a + 'ざるを得ない', to, T.INIT | T.ADJ, cout, N.zaru);
+  r(a + 'ざるをえない', to, T.INIT | T.ADJ, cout, N.zaru);
+  r(a + 'ねば', to, T.INIT, cout, N.neba);
+  r(a + 'へん', to, T.INIT, cout, N.hen);
+  r(a + 'へんかった', to, T.INIT, cout, N.henPast);
 }
 
 // Ichidan
@@ -165,6 +180,10 @@ r('よう', 'る', T.INIT, T.V1, N.vol);
 r('ろ', 'る', T.INIT, T.V1, N.imp);
 r('よ', 'る', T.INIT, T.V1, N.imp);
 r('れ', 'れる', T.INIT, T.V1S, N.imp); // SPEC 34.1: くれる -> くれ
+r('るまい', 'る', T.INIT, T.V1, N.mai); // SPEC 41.3: 食べるまい, 食べまい
+r('まい', 'る', T.INIT, T.V1, N.mai);
+r('よっか', 'る', T.INIT, T.V1, N.kka); // SPEC 41.4: 食べよっか
+r('ひん', 'る', T.INIT, T.V1, N.hen); // SPEC 41.5: 見ひん
 
 // Godan: [u, i, a, e, o, te, ta]
 const GODAN = [
@@ -193,6 +212,9 @@ for (const [u, i, a, e, o, te, ta] of GODAN) {
   if (u !== 'す') r(a + 'される', u, T.V1, T.V5, N.causPass);
   r(o + 'う', u, T.INIT, T.V5, N.vol);
   r(e, u, T.INIT, T.V5, N.imp);
+  r(u + 'まい', u, T.INIT, T.V5, N.mai); // SPEC 41.3: 行くまい
+  r(o + 'っか', u, T.INIT, T.V5, N.kka); // SPEC 41.4: 行こっか
+  r(e + 'へん', u, T.INIT, T.V5, N.hen); // SPEC 41.5: 行けへん (Kansai, = 行かへん)
 }
 // iku / yuku: itte, itta
 teForms('って', 'った', 'く', T.V5KS);
@@ -215,7 +237,14 @@ for (const [ki, ko, ku, base] of [['き', 'こ', 'く', 'くる'], ['来', '来'
   r(ko + 'させられる', base, T.V1, T.VK, N.causPass);
   r(ko + 'よう', base, T.INIT, T.VK, N.vol);
   r(ko + 'い', base, T.INIT, T.VK, N.imp);
+  // SPEC 41: kuru
+  r(ko + 'ざるを得ない', base, T.INIT | T.ADJ, T.VK, N.zaru);
+  r(ko + 'ねば', base, T.INIT, T.VK, N.neba);
+  r(ku + 'るまい', base, T.INIT, T.VK, N.mai);
+  r(ko + 'まい', base, T.INIT, T.VK, N.mai);
+  r(ko + 'よっか', base, T.INIT, T.VK, N.kka);
 }
+for (const h of ['こおへん', 'けえへん', 'きいひん', 'こーへん', 'けーへん']) r(h, 'くる', T.INIT, T.VK, N.hen); // SPEC 41.5
 
 // suru
 stemForms('し', 'する', T.VS);
@@ -231,6 +260,13 @@ r('させられる', 'する', T.V1, T.VS, N.causPass);
 r('しよう', 'する', T.INIT, T.VS, N.vol);
 r('しろ', 'する', T.INIT, T.VS, N.imp);
 r('せよ', 'する', T.INIT, T.VS, N.imp);
+// SPEC 41: suru
+r('せざるを得ない', 'する', T.INIT | T.ADJ, T.VS, N.zaru);
+r('せざるをえない', 'する', T.INIT | T.ADJ, T.VS, N.zaru);
+r('せねば', 'する', T.INIT, T.VS, N.neba);
+for (const m of ['するまい', 'すまい']) r(m, 'する', T.INIT, T.VS, N.mai);
+r('しよっか', 'する', T.INIT, T.VS, N.kka);
+for (const h of ['せえへん', 'しいひん', 'しやへん']) r(h, 'する', T.INIT, T.VS, N.hen);
 
 // zuru
 stemForms('じ', 'ずる', T.VZ);
@@ -263,6 +299,7 @@ for (const [a, o, e] of [['か', 'こ', 'け'], ['が', 'ご', 'げ'], ['さ', '
   }
 }
 r('さ', 'い', T.INIT, T.ADJ, N.sa);
+r('っ', 'い', T.INIT, T.ADJ, N.adjCut); // SPEC 41.1: 寒っ, うまっ (guard in deinflect: a stem of 1+ characters)
 r('そう', 'い', T.INIT, T.ADJ, N.sou);
 r('すぎる', 'い', T.V1, T.ADJ, N.sugiru);
 r('くなる', 'い', T.V5, T.ADJ, N.kuNaru); // SPEC 32.4: くちくなった
@@ -311,6 +348,7 @@ export function deinflect(word, maxDepth = 3) {
   return out;
 }
 
+const allKanaStr = (x) => /^[ぁ-ゖァ-ヺー]+$/.test(x);
 /** SPEC 35.1: -げ on a noun or a verb stem needs at least 2 characters before げ (逃げ is never 煮る + -ge). */
 const GE_GUARD = T.N | T.VSN | T.V1 | T.V5;
 
@@ -406,6 +444,13 @@ function rules(word, maxDepth) {
         if (!stem && (to.length <= 1 || name === N.adjStem)) continue; // a bare ending is not a word
         if (name === STEM.ge && (cout & GE_GUARD) && Array.from(cand.form).length < 3) continue; // SPEC 35.1
         if (form === word) continue;
+        // SPEC 41.1: only the typed word itself is cut short, the result is not deinflected further (過ごしたっ is not
+        // 過ごしたい cut short), and a kana stem needs 2 characters (よっ, なっ, いっ are no よい, ない, いい)
+        if (name === ADJ_CUT && (depth > 0 || (allKanaStr(stem) && Array.from(stem).length < 2))) continue;
+        // SPEC 41.3: ichidan + まい never on a te-form (向かってまい is not 向かってる + まい)
+        if (name === N.mai && from === 'まい' && /[てで]$/.test(stem)) continue;
+        // SPEC 41.5: ichidan + へん / ひん needs a kanji stem or 2 kana (にひん is no 煮る + ひん)
+        if (name === N.hen && (from === 'へん' || from === 'ひん') && to === 'る' && allKanaStr(stem) && Array.from(stem).length < 2) continue;
         const prevType = seen.get(form) || 0;
         if ((prevType & cout) === cout) continue;
         seen.set(form, prevType | cout);
@@ -413,7 +458,7 @@ function rules(word, maxDepth) {
         const nm = name === N.negN && ARU.has(form) ? N.volN : name;
         const item = { form, type: cout, via: [nm, ...cand.via] };
         out.push(item);
-        next.push(item);
+        if (name !== ADJ_CUT) next.push(item);
         // SPEC 34.5: a suru form also stands for the noun that takes する (勉強した -> 勉強, JMdict "vs")
         if (cout === T.VS && to === 'する' && stem && !seen.has('vsn:' + stem)) {
           seen.set('vsn:' + stem, 1);

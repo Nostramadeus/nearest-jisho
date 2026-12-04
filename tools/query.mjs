@@ -432,6 +432,19 @@ const STUDY = [
   ['ぐんっと伸びた', (r) => textItem(r, 'ぐんっと')?.sound === 'ぐんぐん', '40.1 ぐんっと = ぐんぐん'],
   ['コットを買う', (r) => !rowsOf(r).concat(groupOf(r, 'text')?.results || []).some((h) => h.sound), '40.1 a noun ending in ット (コット) is no sound word'],
   ['他方、成績評価の甘い授業が高く評価されたり、人気取りに走る教師が出たりし', (r) => { const g = groupOf(r, 'text'); return g.results.filter((h) => h.alt).every((h) => h.altIdx >= 0 && h.altIdx < g.alts.length); }, '40.2 (owner) every other-split word knows its split (colour)'],
+  // SPEC 41: spoken, rough, old and Kansai forms (owner asked for the class 2026-12-04)
+  ['寒っ', (r) => firstIs('寒い')(r), '41.1 寒っ = 寒い cut short'],
+  ['うまっ', (r) => rowsOf(r)[0].via === 'exclamation (stem + っ)', '41.1 うまっ = うまい first, before 馬'],
+  ['このラーメンうまっ！', splitIs(['この', 'ラーメン', 'うまっ']), '41.1 うまっ takes its run-final っ'],
+  ['やめろっ', splitIs(['やめろ']), '41.1 やめろっ: the っ of a verb is still a separator'],
+  ['あいつ、言いやがったな', (r) => textHead(r, '言いやがった') === '言う' && String(textItem(r, '言いやがった').via || '').includes('yagaru'), '41.2 言いやがった = 言う'],
+  ['食べざるを得ない', (r) => firstIs('食べる')(r), '41.2 食べざるを得ない = 食べる'],
+  ['勝たねばならぬ', (r) => textHead(r, '勝たねば') === '勝つ' && String(textItem(r, '勝たねば').via || '').includes('neba'), '41.3 勝たねば = 勝つ'],
+  ['負けるまいと走った', (r) => textHead(r, '負けるまい') === '負ける' && String(textItem(r, '負けるまい').via || '').includes('mai'), '41.3 負けるまい = 負ける'],
+  ['一緒に行こっか', (r) => textHead(r, '行こっか') === '行く' && String(textItem(r, '行こっか').via || '').includes('kka'), '41.4 行こっか = 行く'],
+  ['なんでやねん、行かへんで', (r) => textHead(r, '行かへん') === '行く' && String(textItem(r, '行かへん').via || '').includes('hen'), '41.5 行かへん = 行く'],
+  ['行かれへん', (r) => firstIs('行く')(r), '41.5 行かれへん = 行く (passive / potential + -hen)'],
+  ['やらかしてもうた', (r) => firstIs('遣らかす')(r), '41.5 やらかしてもうた = やらかす'],
 ];
 /** "Words in this text" item of one segment. */
 function textItem(r, seg) {

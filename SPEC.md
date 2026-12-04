@@ -1458,3 +1458,35 @@ Checked old against new splits on every third Tatoeba sentence of the sent pack 
 - Other split number i (0-based) uses colour i mod 4: blue, orange, purple, pink (lighter in dark mode). The colour is the left bar
   of its line under "Other ways to split", of its "Other split:" label, and of each word card only it uses. `altIdx` on the
   result = the split's index in `alts`.
+
+## 41. Spoken, rough, old and Kansai forms (added 2026-12-04, owner)
+Found by testing 45 common grammar shapes (Tae Kim level and manga speech) with `tools/query.mjs`; most already worked
+(食べとく, 食べれる, 飲んじゃった, 知らねえ, 高すぎ, 行っちまった). These did not. New rules in `deinflect.js`; each covers its whole class.
+
+### 41.1 An i-adjective cut short with っ (寒っ, うまっ, すごっ)
+- Rule: adjective stem + っ = the adjective (label `ADJ_CUT`, "exclamation (stem + っ)").
+- Limits (from the Tatoeba check): only the typed word itself, never deinflected further (過ごしたって is not 過ごしたい cut
+  short + て); a kana stem needs 2 characters (よっ, なっ, いっ, うっ stay よ / な / ... + separator); in a text only at the end of
+  its run (気分がいっそう is not 気分がいい cut short), never combined with another rule (得たって is no 得がたい with が left
+  out), and never for a word of the vocab list (はじっ is not はじい).
+- A kana search (うまっ) puts that hit first (block 0.5): the reading うま only matches because the っ is dropped.
+- In a text, a run-final っ is a separator (34.6) only when no i-adjective takes it (`adjCutTail` in segment.js):
+  このラーメンうまっ！ = この / ラーメン / うまっ. やめろっ, 待てっ keep the separator (verbs are not cut short this way).
+
+### 41.2 Masu stem + やがる; -zaru wo enai
+- 食べやがって, 言いやがった: masu stem + やがる (godan; then te / past as usual). Label "rude (-yagaru)".
+- 食べざるを得ない / ざるをえない, せざるを得ない, こざるを得ない: label "cannot help but (-zaru wo enai)"; inflects as an adjective.
+
+### 41.3 Old written forms: -neba, -mai
+- Negative stem + ねば (行かねば, 食べねば, せねば, こねば): "if not / must (-neba)".
+- Dictionary form + まい (行くまい, 負けるまい), ichidan stem + まい (食べまい), するまい / すまい, くるまい / こまい:
+  "won't / probably not (-mai)". Ichidan + まい never right after て / で (向かってまいしん is no 向かってる + まい). しまい stays 姉妹 / 仕舞い: an own entry beats a deinflection.
+
+### 41.4 Casual "shall we": volitional + っか
+- 行こっか, 食べよっか, しよっか, こよっか: "shall we? (-kka = -ou ka)".
+
+### 41.5 Kansai
+- Negative: negative stem + へん (行かへん, 食べへん), godan e-stem + へん (行けへん), ichidan + ひん (見ひん),
+  (ichidan: a kanji stem or 2 kana; 危機にひんしている is no 煮る + ひん) せえへん / しいひん / しやへん, こおへん / けえへん / きいひん; past + へんかった. Label "negative, Kansai (-hen)".
+  It chains: 行かれへん = 行かれる (passive / potential) + へん = 行く.
+- te-form + もうた / もた (やらかしてもうた, 食べてもた): "completed, Kansai (-te mouta = -te shimatta)".

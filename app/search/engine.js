@@ -4,7 +4,7 @@ import { canon, hasKana, romajiToKana, kanaToRomaji, toHiragana, latinRewrite, i
 import { fold } from './fold.js';
 import { prepareQuery, distance, budget, reasonFor, letterMask, popcount, INF, P_LIMITS, pRank } from './cost.js';
 import { kanaVariants, latinVoicedVariants, KANA_LABEL } from './kanavariants.js';
-import { posBits, viaNote, isDerivedLabel, redupWordOk, voicedRedup, STEM, REDUP, REDUP_NOTE, REDUP_UNKNOWN, T } from './deinflect.js';
+import { ADJ_CUT, posBits, viaNote, isDerivedLabel, redupWordOk, voicedRedup, STEM, REDUP, REDUP_NOTE, REDUP_UNKNOWN, T } from './deinflect.js';
 import { idiomCands } from './idioms.js';
 import { doublingAttested, stemNouns, ownRecords, stemNounNote, STEM_NOUN } from './stems.js';
 import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, expressionParts, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN, STEM_PARTICLE, OKURI_DROPPED, KANJI_SPELLING, spellingCands } from './segment.js';
@@ -423,6 +423,8 @@ function makeReadingComparator(store, ctx) {
     if (h.space === 'e') return h.tier === 0 ? 4 : h.tier === 2 ? 5 : 6;
     if (h.tier === 4) return 7; // SPEC 35.8: unattested doublings last
     if (h.tier === 0) {
+      // SPEC 41.1: うまっ is うまい cut short; it comes before うま, whose reading only matches when the っ is dropped
+      if (!latin && h.via === ADJ_CUT) return 0.5;
       if (!latin) return 1;
       if (h.via === STEM_NOUN) return 3.5; // SPEC 35.9: after the own entries, before typo matches
       if (h.via) return hasStem ? 3.4 : 4; // SPEC 35.9: a deinflected word stays before a bare stem (nayamashi: 悩ましい, 悩ます)
