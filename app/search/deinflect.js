@@ -348,6 +348,8 @@ export function deinflect(word, maxDepth = 3) {
   return out;
 }
 
+const PARTICLE_STEM = new Set(Array.from('はもとがをにでへやのか'));
+const NEW41 = new Set([N.mai, N.kka, N.neba, N.hen, N.henPast, N.yagaru, N.zaru, N.mouta]);
 const allKanaStr = (x) => /^[ぁ-ゖァ-ヺー]+$/.test(x);
 /** SPEC 35.1: -げ on a noun or a verb stem needs at least 2 characters before げ (逃げ is never 煮る + -ge). */
 const GE_GUARD = T.N | T.VSN | T.V1 | T.V5;
@@ -449,6 +451,8 @@ function rules(word, maxDepth) {
         if (name === ADJ_CUT && (depth > 0 || (allKanaStr(stem) && Array.from(stem).length < 2))) continue;
         // SPEC 41.3: ichidan + まい never on a te-form (向かってまい is not 向かってる + まい)
         if (name === N.mai && from === 'まい' && /[てで]$/.test(stem)) continue;
+        // SPEC 41.6: a stem that is one particle kana is no verb (彼はうまい: は + うまい, not 這う + まい; と + おっかさん; も + すまい)
+        if (NEW41.has(name) && PARTICLE_STEM.has(stem)) continue;
         // SPEC 41.5: ichidan + へん / ひん needs a kanji stem or 2 kana (にひん is no 煮る + ひん)
         if (name === N.hen && (from === 'へん' || from === 'ひん') && to === 'る' && allKanaStr(stem) && Array.from(stem).length < 2) continue;
         const prevType = seen.get(form) || 0;

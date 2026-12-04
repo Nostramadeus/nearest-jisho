@@ -1490,3 +1490,9 @@ Found by testing 45 common grammar shapes (Tae Kim level and manga speech) with 
   (ichidan: a kanji stem or 2 kana; 危機にひんしている is no 煮る + ひん) せえへん / しいひん / しやへん, こおへん / けえへん / きいひん; past + へんかった. Label "negative, Kansai (-hen)".
   It chains: 行かれへん = 行かれる (passive / potential) + へん = 行く.
 - te-form + もうた / もた (やらかしてもうた, 食べてもた): "completed, Kansai (-te mouta = -te shimatta)".
+
+### 41.6 No lone particle as a stem
+- A new form of 41.2-41.5 whose stem is one particle kana (は も と が を に で へ や の か) is refused: 彼はうまい is は + うまい,
+  not 這う + まい; と + おっかさん, not a "shall we" form; も + すまい. あるまい, なるまい, いくまい stay.
+- Tatoeba (36,730 sentences, live data, against a9a8e69): 289 splits changed; all read for the risky rules, 2 left as they are
+  (あいたっ = あ / いたっ; いたっ is read as 痛い cut short).
