@@ -1522,8 +1522,14 @@ Kept as it was: 「えっ……？」髪だった。真っ赤な毛が、床に�
 - Report: 私なんかに = なん / かに (蟹). Cause: なんか matched 何か (なにか, なんか) through its second reading, + 8 by 34.20, and
   なん + かに was 2 lighter. 蟹 itself is tagged uk (usually kana), so its weight was not the fault.
 - Rule: the + 8 of 34.20 is not added when the piece has 3 or more kana and one of its records is a common kana-only word spelled
-  exactly so (なんか, prt). The record shown stays the best-ranked one (何か). Two kana are left out: かい (prt) made から / かい out
+  exactly so (なんか, prt). Two kana are left out: かい (prt) made から / かい out
   of からかい and にあった / かい out of にあったかい in the Tatoeba check.
+
+### 42.5 That kana-only word is the record shown (`ownKanaCand` in segment.js; owner 2026-12-06)
+- Owner: なんか in 私なんかに should show the particle (things like ...) first, not 何か (something).
+- Rule: when the best record of a kana piece is a kanji word matched by a later reading (34.20) and 42.2 finds a common kana-only
+  word spelled exactly so, the piece shows that kana-only word; the kanji word stays among its other entries. The piece's weight
+  stays that of the kanji word, so no split changes.
 
 ### 42.3 A list word whose standard spelling we define (`normRecords` in engine.js, `vocabRowHtml`)
 - Report: かかずらわっていて was "recognised" (SudachiDict) and showed one gloss line of かかずらう. Now the first record of

@@ -455,6 +455,7 @@ const STUDY = [
   // SPEC 42: owner's novel reading 2026-12-05 (the owner's inputs first)
   ['私はルーデウスの部屋にとって返した', (r) => { const w = groupOf(r, 'text').segments.filter((x) => x.kind === 'word').map((x) => x.text); return w.slice(-3).join('/') === '部屋/に/とって返した' && textHead(r, 'とって返した') === '取って返す'; }, '42.1 (owner) に / とって返した (取って返す), not にとって / 返した'],
   ['私なんかにかかずらわっていてはいけない', (r) => { const w = groupOf(r, 'text').segments.filter((x) => x.kind === 'word').map((x) => x.text); const v = textItem(r, 'かかずらわっていて'); return w.slice(0, 3).join('/') === '私/なんか/に' && !!v && v.normCard && store.getRecord('words', v.stems[0].id).r.includes('かかずらう'); }, '42.2 (owner) なんか / に, not なん / かに (蟹); 42.3 かかずらわる shows 拘う as a card'],
+  ['私なんかに', (r) => { const it = textItem(r, 'なんか'); if (!it) return false; const rec = store.getRecord('words', it.id); return !(rec.k && rec.k.length) && rec.r.includes('なんか'); }, '42.5 (owner) the なんか piece shows the particle なんか, not 何か'],
   ['kakazurawatte', (r) => !!r.recognized && r.recognized.normCard && store.getRecord('words', r.recognized.stems[0].id).k.includes('拘う'), '42.3 (owner) kakazurawatte: かかずらわる with the card of 拘う'],
   ['十二年間の記憶が夢のように薄らぎ、落胆がこみ上げる。', (r) => textHead(r, '薄らぎ') === '薄らぐ' && textItem(r, '薄らぎ').via === 'continuative', '42.4 (owner) 薄らぎ = 薄らぐ (continuative), not 薄 / らぎ'],
   ['「えっ……？」髪だった。真っ赤な毛が、床にバサリと落ちていたのだ。', splitIs(['えっ', '髪', 'だった', '真っ赤', 'な', '毛', 'が', '床', 'に', 'バサリ', 'と', '落ちていた', 'のだ']), '42 (owner) this split stays as it is'],

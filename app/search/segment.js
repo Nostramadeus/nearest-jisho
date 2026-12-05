@@ -626,7 +626,11 @@ function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false
       // SPEC 42.2: a kana piece that is also a common kana-only word spelled so (なんか) is no later reading of a kanji word.
       const w = oneKanaFn ? 10 : 10 + pRank(store.rank(best.pack, best.id, ranking)) + EXTRA[best.rule] + (((best.rule === 5 || best.rule === 3) && best.via) || inflected6 ? EXTRA[2] : 0)
         + (best.rule === 1 && laterKanaReading(store, best, s) && !ownKanaWord(store, sorted, s) ? KANA_READING_EXTRA : 0);
-      const seg = { kind: 'word', text: s, start: from + k, end: from + k + L, pack: best.pack, id: best.id, rule: best.rule, others: sorted.length - 1, weight: w };
+      // SPEC 42.5: the piece shows that kana-only word (なんか "things like"), not the kanji word it is a later reading of
+      // (何か なにか); the weight above stays that of the kanji word, so the split does not change
+      const own = best.rule === 1 && laterKanaReading(store, best, s) ? ownKanaCand(store, sorted, s) : undefined;
+      const shown = own || best;
+      const seg = { kind: 'word', text: s, start: from + k, end: from + k + L, pack: shown.pack, id: shown.id, rule: shown.rule, others: sorted.length - 1, weight: w };
       if (best.via) { seg.via = best.via; seg.base = best.base; if (best.suru) seg.suru = true; if (best.word) seg.word = true; }
       if (best.rule === 5) { seg.base = best.base; seg.cands = sorted; } // SPEC 30: every record of this reading
       else if (L === 1 && sorted.length > 1 && hasKanji(s)) seg.cands = sorted; // SPEC 32.5: suffixAfterNoun
@@ -694,10 +698,12 @@ const TE_KEY_RE = /^([^ぁ-ゖァ-ヺー])([ぁ-ゖ]*[てで])(.+)$/u;
 
 /** SPEC 42.2: one of the records of a kana piece of 3 or more kana is a common kana-only word spelled exactly so (なんか, prt). */
 export const OWN_KANA_MIN = 3;
-function ownKanaWord(store, cands, s) {
-  if (charLen(s) < OWN_KANA_MIN) return false; // two kana are too often a fragment (かい out of からかい, あったかい)
+function ownKanaWord(store, cands, s) { return !!ownKanaCand(store, cands, s); }
+/** SPEC 42.5: that kana-only candidate itself, or undefined. */
+function ownKanaCand(store, cands, s) {
+  if (charLen(s) < OWN_KANA_MIN) return undefined; // two kana are too often a fragment (かい out of からかい, あったかい)
   const h = toHiragana(s);
-  return cands.some((c) => {
+  return cands.find((c) => {
     if (c.pack !== 'words' || c.rule !== 1 || c.via) return false;
     const rec = store.getRecord(c.pack, c.id);
     return !(rec.k && rec.k.length) && (rec.r || []).some((r) => toHiragana(r) === h) && store.isCommon(c.pack, c.id);

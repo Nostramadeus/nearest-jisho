@@ -70,6 +70,9 @@ test('42.1 a compound particle does not cut a word that starts at its second kan
 
 test('42.2 a kana piece that is a common kana-only word is no later reading of a kanji word', () => {
   assert.deepEqual(texts('私なんかに'), ['私', 'なんか', 'に']);
+  // 42.5: the piece shows the kana-only particle なんか, not 何か
+  const rec = store.getRecord('words', words('私なんかに')[1].id);
+  assert.ok(!(rec.k && rec.k.length) && rec.r.includes('なんか'));
 });
 
 test('42.3 a list word whose standard spelling we define shows that entry as a full card', () => {
