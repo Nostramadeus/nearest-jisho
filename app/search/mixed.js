@@ -71,6 +71,8 @@ const hira = (s) => Array.from(s, (ch) => (kanaCh(ch) ? toHiragana(ch) : ch));
 const END_PARTICLE_CU = new Set(Array.from(MIXED_END_PARTICLES, (ch) => ch.charCodeAt(0)));
 /** SPEC 34.3: particles refused as the key's first kanji typed as one kana (same list as SPEC 32.7). */
 export const MIXED_LEAD_PARTICLES = new Set(Array.from('もはがをにとでのへやか'));
+/** SPEC 42.1: a particle kana right after one of these may stand for a word's first kanji (に + とって返した). */
+const AFTER_PARTICLE = new Set(['に', 'を']);
 const LEAD_PARTICLE_CU = new Set(Array.from(MIXED_LEAD_PARTICLES, (ch) => ch.charCodeAt(0)));
 
 // ---- quick refusal by the kanji's own readings (KANJIDIC), so that almost no record has to be read ----
@@ -179,7 +181,8 @@ export function mixedSpans(store, pack, chars) {
     for (let m = 1; m <= MIXED_KANJI_KANA_MAX && pos - m >= 0 && TK[pos - m]; m++) {
       // SPEC 34.3 (mirror of 30.3): the key's FIRST kanji as one particle kana with text before it in the run
       // (駅で会った is never 駅 + 出会った; 車で来た never 車 + 出来た). At the start of the run it stays allowed (32.7).
-      if (m === 1 && x === 0 && pos - 1 > 0 && LEAD_PARTICLE_CU.has(T[pos - 1])) continue;
+      // SPEC 42.1: not when the hiragana に or を stands right before it (にとって返した = に + 取って返す; two particles in a row)
+      if (m === 1 && x === 0 && pos - 1 > 0 && LEAD_PARTICLE_CU.has(T[pos - 1]) && !AFTER_PARTICLE.has(chars[pos - 2])) continue;
       if (canRead(x, pos - m, m)) left(x - 1, pos - m, 1);
     }
   };

@@ -740,7 +740,7 @@ function onResult(m) {
   dymEl.hidden = !bar;
   if (m.phase === 'full') S.lastEmpty = !r.groups.length && !r.recognized && m.loaded.names && m.loaded.wikt ? S.query.trim() : null;
   if (S.lastEmpty && S.recent[0] === S.lastEmpty) addMissed(S.lastEmpty); // settled before its result came
-  const recog = r.recognized ? vocabRowHtml(r.recognized) : ''; // SPEC 37
+  const recog = r.recognized ? vocabRowHtml(r.recognized, renderOpts()) : ''; // SPEC 37
   if (!r.groups.length && !recog) {
     const still = !m.loaded.names || !m.loaded.wikt;
     resultsEl.innerHTML = m.phase === 'fast' ? resultsEl.innerHTML

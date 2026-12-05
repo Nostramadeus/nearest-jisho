@@ -205,6 +205,9 @@ function resolveExtras(h) {
     if (n > 0) pt.n = n;
   }
   if (h.pack === 'words') { const jx = store.jaDefs(h.rec); if (jx) h.jx = jx; const ex = store.enDefs(h.rec); if (ex) h.ex = ex; }
+  // SPEC 42.3: the standard spelling of a list word is shown as a full card: its extra definitions too
+  const st = h.normCard && h.stems && h.stems[0];
+  if (st && st.pack === 'words') { const jx = store.jaDefs(st.rec); if (jx) st.jx = jx; const ex = store.enDefs(st.rec); if (ex) st.ex = ex; }
 }
 
 function runSearch(m, phase) {

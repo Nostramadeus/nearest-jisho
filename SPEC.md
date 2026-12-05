@@ -1496,3 +1496,50 @@ Found by testing 45 common grammar shapes (Tae Kim level and manga speech) with 
   not 這う + まい; と + おっかさん, not a "shall we" form; も + すまい. あるまい, なるまい, いくまい stay.
 - Tatoeba (36,730 sentences, live data, against a9a8e69): 289 splits changed; all read for the risky rules, 2 left as they are
   (あいたっ = あ / いたっ; いたっ is read as 痛い cut short).
+
+## 42. Owner's novel reading 2026-12-05 (four classes)
+Inputs (Mushoku Tensei): 私はルーデウスの部屋にとって返した / 私なんかにかかずらわっていてはいけない / 十二年間の記憶が夢のように薄らぎ、落胆がこみ上げる。
+Kept as it was: 「えっ……？」髪だった。真っ赤な毛が、床にバサリと落ちていたのだ。 Unit tests `test/novel42.test.mjs`, acceptance rows "42.x".
+
+### 42.1 A compound particle does not cut a longer word (`compoundCut`, `teCompound` in segment.js; mixed.js)
+- Report: にとって + 返した instead of に + とって返した (取って返す). Same class: について + いった (ついて行く), にとって + 代わった
+  (取って代わる), にとって + おき (取って置き).
+- Rule: a compound particle edge (a words record typed in kana, first-sense part of speech exp, first kana one of
+  もはがをにとでのへやか, ends in て / で: にとって, について, によって, として, にして ...) is replaced when a word of rule 1, 2 or 5
+  starts at its second kana, ends after it, and starts with the compound's te-form: a written form of one kanji + kana ending
+  in the te-form's kana + 2 or more characters (取って返す, 付いて行く, 取って代わる, 取って置き, 為て遣る), or for a kana-only word a
+  reading of the te-form + 2 or more kana. Not replaced: にとっても (迚も), にとっては (とっては = 取る + は), について / は (就いては:
+  te-form + one particle), として使った (熾天使 reads してんし but holds no te-form).
+- Only when the best split of the text after the compound also cuts where that word ends (昆虫についていくつか keeps について:
+  いくつか runs past ついていく). The replacement is one edge of two pieces, the particle + that word (among the words that end
+  on such a cut the lightest, then the longest; never a two-piece edge of 39.1), weighing min(10 + the word, the compound + the
+  best split of the rest of the word): the split the compound stood for, with the word the text holds. No other way to split
+  repeats the two pieces.
+- 34.3 is narrowed: a particle kana standing for a word's first kanji is allowed right after the hiragana に or を (に + 取って返す:
+  two particles in a row are rare). After か (どこかで会った) it stays refused, and katakana never counts (プレゼントに本).
+
+### 42.2 A kana piece that is a common kana-only word (`ownKanaWord` in segment.js)
+- Report: 私なんかに = なん / かに (蟹). Cause: なんか matched 何か (なにか, なんか) through its second reading, + 8 by 34.20, and
+  なん + かに was 2 lighter. 蟹 itself is tagged uk (usually kana), so its weight was not the fault.
+- Rule: the + 8 of 34.20 is not added when the piece has 3 or more kana and one of its records is a common kana-only word spelled
+  exactly so (なんか, prt). The record shown stays the best-ranked one (何か). Two kana are left out: かい (prt) made から / かい out
+  of からかい and にあった / かい out of にあったかい in the Tatoeba check.
+
+### 42.3 A list word whose standard spelling we define (`normRecords` in engine.js, `vocabRowHtml`)
+- Report: かかずらわっていて was "recognised" (SudachiDict) and showed one gloss line of かかずらう. Now the first record of
+  the standard spelling is a full card (every sense, examples, star, entry link) under "Not in our dictionaries. SudachiDict
+  gives this standard spelling:"; further records stay rows. Records whose part of speech fits the list word come first.
+- Lookup of the standard spelling: words pack as written, else NFKC or hiragana, else the Wiktionary pack.
+- Size (live data): 24,555 list entries name a standard spelling; 23,995 resolve in the words pack (one gloss row before, a full
+  card now); 560 resolve only in the Wiktionary pack or by kana folding and had nothing before.
+
+### 42.4 A verb's continuative form (rule 9; `continuativeEdge`, `clauseLink` in segment.js)
+- Report: 薄らぎ、 = 薄 / らぎ (らぎ a name). The masu stem used to link two clauses (連用中止形) was no piece.
+- Rule 9: a piece of a kanji + more characters ending in kana, at the END of its run (before 、, 。, a bracket or the end), that is
+  the masu stem of a words verb (stemNouns, 35.9) and that nothing but a name matches is a piece with label `continuative`,
+  weight 10 + P(verb) + 4. Inside a run it would beat compound verbs (言い / 足りない, 殴り / 返した in the Tatoeba check).
+  Note: `薄らぎ is the continuative form of 薄らぐ (its masu stem, used to link two clauses: "..., and ...")`.
+- A noun that is a verb's masu stem (揺らぎ, 走り, 積もり), last piece of its run and followed by 、, shows the verb first (same
+  label) and the noun as the same-spelling card after it. Only right after a particle other than の in the same run (心が揺らぎ、,
+  彼は立ち上がり、); not at the start of a run (理解、喜び、: a list), after a noun (予報通り、, 学校嫌い、), after a verb (しない限り、)
+  or after の (彼の考え、).

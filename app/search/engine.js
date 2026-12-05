@@ -7,7 +7,7 @@ import { kanaVariants, latinVoicedVariants, KANA_LABEL } from './kanavariants.js
 import { ADJ_CUT, posBits, viaNote, isDerivedLabel, redupWordOk, voicedRedup, STEM, REDUP, REDUP_NOTE, REDUP_UNKNOWN, T } from './deinflect.js';
 import { idiomCands } from './idioms.js';
 import { doublingAttested, stemNouns, ownRecords, stemNounNote, STEM_NOUN } from './stems.js';
-import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, expressionParts, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN, STEM_PARTICLE, OKURI_DROPPED, KANJI_SPELLING, spellingCands } from './segment.js';
+import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, expressionParts, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN, STEM_PARTICLE, OKURI_DROPPED, KANJI_SPELLING, CONTINUATIVE, spellingCands } from './segment.js';
 import { mixedNote } from './mixed.js';
 import { VOCAB, vocabFind } from './vocab.js';
 
@@ -66,6 +66,8 @@ function stripNoTrim(s) {
   return s.replace(READING_BRACKET_RE, '$1').replace(/[|｜]([^|｜《》]*)《[^《》]*》/g, '$1').replace(/《[^《》]*》/g, '');
 }
 /** SPEC 39.2 / 39.3: note of a noun written without its last kana, or of a kana word written with kanji. */
+/** SPEC 42.4: note of a verb's continuative form in a text (薄らぎ、). */
+export const continuativeNote = (typed, base) => `${typed} is the continuative form of ${base} (its masu stem, used to link two clauses: "..., and ...")`;
 export const spellingNote = (typed, base, via) => (via === OKURI_DROPPED ? `${typed} is ${base} written without its last kana` : `${typed} is ${base} written with kanji that read that way`);
 /** SPEC 39.1: note of a verb stem before も / は ... + する. */
 export const stemParticleNote = (head, particle) => `stem of ${head}; verb stem + ${particle} + する stresses the verb (with a negative: "not even ...")`;
@@ -1452,6 +1454,7 @@ function textGroup(store, ctx, typed, readings = []) {
       r.note = String(seg.via).startsWith(REDUP) && seg.word ? REDUP_NOTE(head, true) : viaNote(seg.text, head + (seg.suru ? 'する' : ''), seg.via);
       // SPEC 39.1 - 39.3
       if (seg.via === STEM_PARTICLE) r.note = stemParticleNote(head, seg.particle);
+      else if (seg.via === CONTINUATIVE) r.note = continuativeNote(seg.text, head); // SPEC 42.4
       else if (seg.via === OKURI_DROPPED || seg.via === KANJI_SPELLING) r.note = spellingNote(seg.text, seg.base, seg.via);
     } else if (seg.rule === 5) { // SPEC 30
       r.base = seg.base;
@@ -1504,11 +1507,12 @@ function textGroup(store, ctx, typed, readings = []) {
     results.push(r);
     // SPEC 39.6: other common entries with the same written form (素振り = そぶり and すぶり) are shown, not only counted
     if (e.ai < 0 && !r.fn) {
-      for (const id of homographs(store, ctx, e.seg)) {
+      // SPEC 42.4: the noun of a continuative form (揺らぎ、) first
+      for (const id of [...(e.seg.nounId !== undefined ? [e.seg.nounId] : []), ...homographs(store, ctx, e.seg)]) {
         const k2 = `words:${id}`;
         if (itemOf.has(k2)) continue;
         itemOf.set(k2, results.length);
-        const r2 = resultOf({ ...e.seg, id, others: 0 });
+        const r2 = resultOf({ ...e.seg, id, others: 0, rule: 1, via: undefined, base: undefined });
         delete r2.stems;
         r2.others = 0;
         r2.homograph = true;
@@ -1578,13 +1582,40 @@ function vocabHit(store, ctx, v, segment) {
   // SPEC 40: a sound word written short (ダボッ, ぐんっと) links to its doubled form when JMdict has that as a sound word
   const snd = soundWordOf(store, ctx, v);
   if (snd) { h.sound = snd.form; h.stems = snd.ids.slice(0, 3).map((id) => ({ pack: 'words', id, text: snd.form })); return h; }
-  const ks = v.norm ? store.keySpace('words', 'k') : null;
-  const i = ks ? ks.find(v.norm) : -1;
-  if (i >= 0) {
-    const ids = Array.from(ks.idsOf(i)).sort((a, b) => store.rank('words', a, ctx.ranking) - store.rank('words', b, ctx.ranking) || a - b);
-    h.stems = ids.slice(0, 3).map((id) => ({ pack: 'words', id, text: v.norm }));
+  const found = v.norm ? normRecords(store, ctx, v) : null;
+  if (found) {
+    h.stems = found.ids.slice(0, 3).map((id) => ({ pack: found.pack, id, text: v.norm }));
+    h.normCard = true; // SPEC 42.3: the first one is shown as a full card (every sense), the others as rows
   }
   return h;
+}
+
+/** SPEC 42.3: does a JMdict part of speech fit the part of speech SudachiDict gives a list word (vocab.json pos)? */
+const VOCAB_POS_FIT = {
+  n: (p) => p === 'n' || p.startsWith('n-'), pn: (p) => p === 'pn', na: (p) => p === 'adj-na', adv: (p) => p.startsWith('adv'),
+  int: (p) => p === 'int', adn: (p) => p === 'adj-pn', conj: (p) => p === 'conj', v1: (p) => p.startsWith('v1'),
+  v5: (p) => p.startsWith('v5'), v: (p) => /^v[15kz]/.test(p), adj: (p) => p.startsWith('adj-i'),
+};
+/**
+ * SPEC 42.3: the records of the standard spelling SudachiDict names for a list word (かかずらわる = かかずらう): the words
+ * pack (as written, else NFKC or in hiragana), else the Wiktionary pack. Records whose part of speech fits the list
+ * word first, then rank. { pack, ids } or null.
+ */
+export function normRecords(store, ctx, v) {
+  const forms = [...new Set([v.norm, v.norm.normalize('NFKC'), toHiragana(v.norm)])];
+  for (const pack of ['words', 'wikt']) {
+    const ks = store.has(pack) ? store.keySpace(pack, 'k') : null;
+    if (!ks) continue;
+    for (const f of forms) {
+      const i = ks.find(f);
+      if (i < 0) continue;
+      const fit = VOCAB_POS_FIT[v.pos];
+      const fits = (id) => (pack === 'words' && fit && (store.getRecord(pack, id).s || []).some((s) => (s.p || []).some(fit)) ? 0 : 1);
+      const ids = Array.from(ks.idsOf(i)).sort((a, b) => fits(a) - fits(b) || store.rank(pack, a, ctx.ranking) - store.rank(pack, b, ctx.ranking) || a - b);
+      return { pack, ids };
+    }
+  }
+  return null;
 }
 
 /**

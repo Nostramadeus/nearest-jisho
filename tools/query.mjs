@@ -81,6 +81,13 @@ function line(h) {
   return `${word}${reading}  ${gloss}  [${tags.join(', ')}]${h.note ? `  -- ${h.note}` : ''}${parts}${ja}`;
 }
 
+/** SPEC 42.3: the standard spelling's records of a list word, the first with its senses (shown as a full card). */
+function normLine(h) {
+  if (!h.stems || !h.stems.length || h.sound) return '';
+  return h.stems.map((st, i) => { const r = store.getRecord(st.pack, st.id); const w = (r.k && r.k[0]) || r.r[0]; return `
+      ${i === 0 && h.normCard ? 'card' : 'row'}: ${w} (${(r.r || [])[0] || ''}) ${(r.s || []).map((x) => x.g.slice(0, 2).join('; ')).slice(0, i === 0 ? 9 : 1).join(' | ')}`; }).join('');
+}
+
 function time(q, phase, n = 5) {
   search(store, q, { ranking, phase }); // warm-up (lazy indexes)
   const ts = [];
@@ -100,7 +107,7 @@ function show(q) {
     console.log(`   ${res.anyExact ? 'Did you mean:' : 'No exact match. Did you mean:'} ${res.suggestions.map((x) => `[${x.chip}]`).join(' ')}`);
     console.log(`   chips: ${res.suggestions.map((x) => `${x.chip} (${x.label}; best ${x.head}${x.S !== null ? `, S ${x.S}` : ''})`).join(' | ')}`);
   }
-  if (res.recognized) { const v = res.recognized.vocab; console.log(`  [recognized] ${v.form} (${v.reading}) ${v.pos}${v.norm ? ' = ' + v.norm : ''}${v.via ? ' via ' + v.via : ''}`); }
+  if (res.recognized) { const v = res.recognized.vocab; console.log(`  [recognized] ${v.form} (${v.reading}) ${v.pos}${v.norm ? ' = ' + v.norm : ''}${v.via ? ' via ' + v.via : ''}${normLine(res.recognized)}`); }
   for (const g of res.groups) {
     if (g.id === 'text') { // SPEC 17: the split line, then one row per segment: text -> headword (reading)
       console.log(`  [${g.title}] ${g.wordCount} words; ${(g.notes || []).join(' ')}`);
@@ -109,7 +116,7 @@ function show(q) {
       for (const a of g.alts || []) console.log(`   or:    ${a.chips.map((x) => `[${x.text}]`).join('')}  instead of ${a.instead.join(' / ')}`);
       for (const rd of g.readings || []) console.log(`   reading given in the text: ${line(rd.chips)}`); // SPEC 32.3
       for (const h of g.results) { // SPEC 32.2: kanji rows
-        if (h.pack === 'vocab') { console.log(`   ${h.segment} -> vocab: ${h.vocab.form} (${h.vocab.reading}) ${h.vocab.pos}${h.vocab.norm ? ' = ' + h.vocab.norm : ''}${h.vocab.via ? ' via ' + h.vocab.via : ''}${h.sound ? ' sound word of ' + h.sound : ''}`); continue; }
+        if (h.pack === 'vocab') { console.log(`   ${h.segment} -> vocab: ${h.vocab.form} (${h.vocab.reading}) ${h.vocab.pos}${h.vocab.norm ? ' = ' + h.vocab.norm : ''}${h.vocab.via ? ' via ' + h.vocab.via : ''}${h.sound ? ' sound word of ' + h.sound : ''}${normLine(h)}`); continue; }
         if (h.pack === 'kanji') console.log(`   ${h.kanji} -> kanji: ${h.kd.m.slice(0, 4).join(', ')}; on ${h.kd.on.join('、')}; kun ${h.kd.kun.join('、')}`);
       }
       for (const x of g.segments) {
@@ -445,6 +452,24 @@ const STUDY = [
   ['なんでやねん、行かへんで', (r) => textHead(r, '行かへん') === '行く' && String(textItem(r, '行かへん').via || '').includes('hen'), '41.5 行かへん = 行く'],
   ['行かれへん', (r) => firstIs('行く')(r), '41.5 行かれへん = 行く (passive / potential + -hen)'],
   ['やらかしてもうた', (r) => firstIs('遣らかす')(r), '41.5 やらかしてもうた = やらかす'],
+  // SPEC 42: owner's novel reading 2026-12-05 (the owner's inputs first)
+  ['私はルーデウスの部屋にとって返した', (r) => { const w = groupOf(r, 'text').segments.filter((x) => x.kind === 'word').map((x) => x.text); return w.slice(-3).join('/') === '部屋/に/とって返した' && textHead(r, 'とって返した') === '取って返す'; }, '42.1 (owner) に / とって返した (取って返す), not にとって / 返した'],
+  ['私なんかにかかずらわっていてはいけない', (r) => { const w = groupOf(r, 'text').segments.filter((x) => x.kind === 'word').map((x) => x.text); const v = textItem(r, 'かかずらわっていて'); return w.slice(0, 3).join('/') === '私/なんか/に' && !!v && v.normCard && store.getRecord('words', v.stems[0].id).r.includes('かかずらう'); }, '42.2 (owner) なんか / に, not なん / かに (蟹); 42.3 かかずらわる shows 拘う as a card'],
+  ['kakazurawatte', (r) => !!r.recognized && r.recognized.normCard && store.getRecord('words', r.recognized.stems[0].id).k.includes('拘う'), '42.3 (owner) kakazurawatte: かかずらわる with the card of 拘う'],
+  ['十二年間の記憶が夢のように薄らぎ、落胆がこみ上げる。', (r) => textHead(r, '薄らぎ') === '薄らぐ' && textItem(r, '薄らぎ').via === 'continuative', '42.4 (owner) 薄らぎ = 薄らぐ (continuative), not 薄 / らぎ'],
+  ['「えっ……？」髪だった。真っ赤な毛が、床にバサリと落ちていたのだ。', splitIs(['えっ', '髪', 'だった', '真っ赤', 'な', '毛', 'が', '床', 'に', 'バサリ', 'と', '落ちていた', 'のだ']), '42 (owner) this split stays as it is'],
+  ['先生についていった', splitIs(['先生', 'に', 'ついていった']), '42.1 に / ついていった (ついて行く)'],
+  ['彼にとって代わった', (r) => splitIs(['彼', 'に', 'とって代わった'])(r) && textHead(r, 'とって代わった') === '取って代わる', '42.1 に / とって代わった (取って代わる)'],
+  ['君にとっておきの話がある', (r) => groupOf(r, 'text').segments.some((x) => x.text === 'とっておき'), '42.1 に / とっておき'],
+  ['日本にとってもいい', (r) => groupOf(r, 'text').segments.some((x) => x.text === 'にとって'), '42.1 にとって stays (とっても has one kana more only)'],
+  ['彼は傘を武器として使った', (r) => groupOf(r, 'text').segments.some((x) => x.text === 'として'), '42.1 として stays (して使 = 熾天使 holds no te-form)'],
+  ['彼にどこかで会った記憶がある', (r) => groupOf(r, 'text').segments.some((x) => x.text === '会った'), '42.1 どこか / で / 会った (34.3 still refuses で = 出 after か)'],
+  ['この昆虫についていくつか面白い事実を知った', (r) => groupOf(r, 'text').segments.some((x) => x.text === 'について'), '42.1 について / いくつか stays (いくつか runs past ついていく)'],
+  ['この問題についてはしばしば論じられてきた', (r) => groupOf(r, 'text').segments.some((x) => x.text === 'について'), '42.1 について / は stays (no stem + particle + する edge counts)'],
+  ['彼にとっては大切だ', (r) => groupOf(r, 'text').segments.some((x) => x.text === 'にとって'), '42.1 にとって / は stays (とっては = 取る + は)'],
+  ['心が揺らぎ、涙が出た', (r) => textHead(r, '揺らぎ') === '揺らぐ' && textItem(r, '揺らぎ').via === 'continuative', '42.4 揺らぎ、 = 揺らぐ (the noun 揺らぎ follows)'],
+  ['雪が積もり、道が消えた', (r) => textHead(r, '積もり') === '積もる', '42.4 積もり、 = 積もる'],
+  ['彼の考え、それは正しい', (r) => textHead(r, '考え') === '考え', '42.4 after の the noun stays (考え)'],
 ];
 /** "Words in this text" item of one segment. */
 function textItem(r, seg) {

@@ -294,7 +294,8 @@ function laterKanaReading(store, c, s) {
 }
 // SPEC 19.1: + 4 deinflection only, + 6 wikt only, + 8 names only; SPEC 30: + 8 part typed in kana; SPEC 35.6: + 4 particle left out
 // SPEC 39.2: + 4 last kana left out (rule 7); SPEC 39.3: + 2 kanji spelling of a kana-only word (rule 8)
-const EXTRA = { 1: 0, 2: 4, 3: 6, 4: 8, 5: 8, 6: 4, 7: 4, 8: 2 };
+// SPEC 42.4: + 4 continuative (masu stem) of a verb (rule 9), as a deinflection
+const EXTRA = { 1: 0, 2: 4, 3: 6, 4: 8, 5: 8, 6: 4, 7: 4, 8: 2, 9: 4 };
 
 /**
  * Candidate records of one edge: the first matching rule 1, 2, 3, 5 (one-kana rule applied), else 4 (names, L >= 2).
@@ -419,6 +420,7 @@ export function segmentText(store, text, { ranking = 'fiction', wordLimit = Infi
     const edges = runEdges(store, chars, i, end, ranking, digits);
     const path = preferDefined(store, edges, bestPath(edges, end - i));
     suffixAfterNoun(store, path);
+    clauseLink(store, path, chars[end], ranking); // SPEC 42.4
     if (wordCount < wordLimit) {
       // only the part of the run whose words are shown
       let room = wordLimit - wordCount, upto = 0;
@@ -591,6 +593,11 @@ function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false
       const s = chars.slice(from + k, from + k + L).join('');
       const cands = edgeCands(store, s, L, mixed.size ? mixed : null, k * 64 + L, refuseAt(k, s, L), ranking, chars.slice(from + k + L, to), k > 0 ? chars[from + k - 1] : '');
       // SPEC 37: no word by rule 1, 2, 3, 5, 6 (a name does not count): a word of the vocab list
+      // SPEC 42.4: a verb's continuative (masu stem) written kanji + kana (薄らぎ) that ends its run and is nothing else but a name: rule 9
+      if (L >= 2 && k + L === n && (!cands.length || cands[0].rule === 4)) {
+        const ce = continuativeEdge(store, s, from + k, ranking);
+        if (ce) edges[k].push(ce);
+      }
       if (!noVocab && store.vocab && L >= 2 && (!cands.length || cands[0].rule === 4)) {
         const ve = vocabEdge(store, s, L, chars, from, k);
         if (ve) edges[k].push(ve);
@@ -616,8 +623,9 @@ function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false
       // SPEC 34.20: a kana piece that is a later reading of a kanji word adds KANA_READING_EXTRA.
       // SPEC 35.6: a left-out particle (rule 6) that is also inflected adds the +4 of rule 2 too
       const inflected6 = best.rule === 6 && String(best.via).split(' + ').length > 1;
+      // SPEC 42.2: a kana piece that is also a common kana-only word spelled so (なんか) is no later reading of a kanji word.
       const w = oneKanaFn ? 10 : 10 + pRank(store.rank(best.pack, best.id, ranking)) + EXTRA[best.rule] + (((best.rule === 5 || best.rule === 3) && best.via) || inflected6 ? EXTRA[2] : 0)
-        + (best.rule === 1 && laterKanaReading(store, best, s) ? KANA_READING_EXTRA : 0);
+        + (best.rule === 1 && laterKanaReading(store, best, s) && !ownKanaWord(store, sorted, s) ? KANA_READING_EXTRA : 0);
       const seg = { kind: 'word', text: s, start: from + k, end: from + k + L, pack: best.pack, id: best.id, rule: best.rule, others: sorted.length - 1, weight: w };
       if (best.via) { seg.via = best.via; seg.base = best.base; if (best.suru) seg.suru = true; if (best.word) seg.word = true; }
       if (best.rule === 5) { seg.base = best.base; seg.cands = sorted; } // SPEC 30: every record of this reading
@@ -626,7 +634,119 @@ function runEdges(store, chars, from, to, ranking, digits = 0, { noMixed = false
     }
     edges[k].push({ L: 1, w: UNKNOWN_WEIGHT, seg: { kind: 'unknown', text: chars[from + k] } });
   }
+  // SPEC 42.1: a compound particle (にとって) that cuts a longer word starting at its second kana (とって返した) is replaced by
+  // its particle + that word (two pieces), weighing at most what the compound + the best split of the rest of the word weighs
+  for (let k = 0; k + 1 < n; k++) {
+    const out = [];
+    for (const c of edges[k]) {
+      const vs = compoundCut(store, c, edges[k + 1]);
+      const p = vs.length ? edges[k].find((e) => e.L === 1 && e.seg.kind === 'word') : null;
+      if (!p) { out.push(c); continue; }
+      // only a word that ends where the best split after the compound also cuts (昆虫についていくつか: after について comes
+      // いくつか, which runs past ついていく: the compound stays)
+      const a = k + c.L;
+      const cuts = new Set();
+      let at = a;
+      for (const x of bestPath(edges.slice(a), n - a)) { at += x.L; cuts.add(at); }
+      const v = vs.find((x) => cuts.has(k + 1 + x.L));
+      if (!v) { out.push(c); continue; }
+      const b = k + 1 + v.L;
+      const inside = edges.slice(a, b).map((list, j) => list.filter((x) => j + x.L <= b - a));
+      const w = Math.min(p.w + v.w, c.w + bestPath(inside, b - a).reduce((sum, x) => sum + x.w, 0));
+      out.push({ L: 1 + v.L, w, tail: v.seg, seg: { ...p.seg, weight: w } });
+    }
+    edges[k] = out;
+  }
   return edges;
+}
+
+/**
+ * SPEC 42.1: the word edges that compound particle c cuts (lightest first, then longest), or []. c = a compound particle (particle kana + te-form:
+ * にとって, について, によって, として, にかけて; a words record with first-sense part of speech exp, typed in kana). It cuts
+ * an edge of `next` (from c's second character) that is a word of rule 1, 2 or 5, ends after c and starts with c's te-form
+ * (teCompound): とって返した (取って返す), ついていった (ついて行く), とって代わった (取って代わる), とっておき (取って置き).
+ * Not: とっても (迚も), とっては (= 取る + は), して使 (熾天使).
+ */
+function compoundCut(store, c, next) {
+  const seg = c.seg;
+  if (c.tail || seg.kind !== 'word' || seg.pack !== 'words' || seg.rule !== 1 || seg.via || c.L < 3) return [];
+  const ch = Array.from(seg.text);
+  if (!allKana(seg.text) || !LEAD_PARTICLES.has(toHiragana(ch[0])) || !/[てで]$/.test(seg.text)) return [];
+  if (!firstPos(store.getRecord(seg.pack, seg.id)).includes('exp')) return [];
+  const te = toHiragana(ch.slice(1).join('')), teLen = ch.length - 1;
+  const vs = next.filter((v) => v.L > teLen && !v.tail && v.seg.kind === 'word' && v.seg.pack === 'words' && [1, 2, 5].includes(v.seg.rule) &&
+    teCompound(store.getRecord('words', v.seg.id), te, teLen));
+  return vs.sort((x, y) => x.w - y.w || y.L - x.L); // the lightest such word first, then the longest
+}
+/**
+ * SPEC 42.1: is rec a word that starts with the te-form te (とって, ついて) of a verb? A written form of one kanji + kana ending
+ * in that te-form's kana + 2 or more characters (取って返す, 付いて行く, 取って置き), or, for a kana-only word, a reading te + 2 or
+ * more kana. Not: 熾天使 (してんし: its reading starts with して, but it holds no te-form), 迚も (とっても: one kana more),
+ * 就いては (ついては: te-form + one particle; について / は stays).
+ */
+function teCompound(rec, te, teLen) {
+  if (rec.k && rec.k.length) return rec.k.some((k) => { const m = TE_KEY_RE.exec(k); return !!m && te.endsWith(m[2]) && charLen(m[2]) < teLen && charLen(m[3]) >= 2; });
+  return (rec.r || []).some((r) => { const h = toHiragana(r); return h.startsWith(te) && charLen(h) >= teLen + 2; });
+}
+
+/** SPEC 42.1: a written form of one kanji + kana ending in て / で + more (取って返す, 付いて行く). */
+const TE_KEY_RE = /^([^ぁ-ゖァ-ヺー])([ぁ-ゖ]*[てで])(.+)$/u;
+
+/** SPEC 42.2: one of the records of a kana piece of 3 or more kana is a common kana-only word spelled exactly so (なんか, prt). */
+export const OWN_KANA_MIN = 3;
+function ownKanaWord(store, cands, s) {
+  if (charLen(s) < OWN_KANA_MIN) return false; // two kana are too often a fragment (かい out of からかい, あったかい)
+  const h = toHiragana(s);
+  return cands.some((c) => {
+    if (c.pack !== 'words' || c.rule !== 1 || c.via) return false;
+    const rec = store.getRecord(c.pack, c.id);
+    return !(rec.k && rec.k.length) && (rec.r || []).some((r) => toHiragana(r) === h) && store.isCommon(c.pack, c.id);
+  });
+}
+
+/** SPEC 42.4: label of a verb's continuative form (masu stem) used to link clauses (薄らぎ、 = 薄らぐ). */
+export const CONTINUATIVE = 'continuative';
+/**
+ * SPEC 42.4: s = a kanji + kanji or kana ... ending in kana, the masu stem of a verb of the words pack (薄らぎ for 薄らぐ):
+ * an edge of rule 9 for the best-ranked such verb, weight 10 + P + 4 (as a deinflection). Only called when s matches
+ * nothing but a name.
+ */
+function continuativeEdge(store, s, start, ranking) {
+  const ch = Array.from(s);
+  if (!hasKanji(ch[0]) || !isKana(ch[ch.length - 1].codePointAt(0)) || mixedKana(s)) return null;
+  const st = stemNouns(store, s, [], ranking);
+  if (!st.length) return null;
+  const w = 10 + pRank(store.rank('words', st[0].id, ranking)) + EXTRA[9];
+  return { L: ch.length, w, seg: { kind: 'word', text: s, start, end: start + ch.length, pack: 'words', id: st[0].id, rule: 9, via: CONTINUATIVE, base: st[0].base, others: st.length - 1, weight: w } };
+}
+
+/**
+ * SPEC 42.4: a noun that is a verb's masu stem, last piece of its run and followed by 、 (心が揺らぎ、 / 彼は走り、), links two
+ * clauses: the verb is shown (continuative form) and the noun stays as the same-spelling entry (seg.nounId). Only right after a
+ * particle other than の.
+ */
+const CLAUSE_LINK = new Set(['、', '，', ',']);
+function clauseLink(store, path, next, ranking) {
+  const e = path[path.length - 1];
+  if (!e || !CLAUSE_LINK.has(next || '')) return;
+  const seg = e.seg;
+  if (seg.kind !== 'word' || seg.pack !== 'words' || seg.rule !== 1 || seg.via || seg.counter) return;
+  const ch = Array.from(seg.text);
+  if (ch.length < 2 || !hasKanji(ch[0]) || !isKana(ch[ch.length - 1].codePointAt(0))) return;
+  if (!firstPos(store.getRecord('words', seg.id)).some((p) => NOUN_POS.has(p))) return;
+  // only right after a particle (other than の) of the same run: 心が揺らぎ、 / 彼は立ち上がり、. Not at the start of a run (理解、喜び、:
+  // a list of nouns), after a noun (予報通り、, 学校嫌い、), after a verb (しない限り、) or after の (彼の考え、)
+  const pe = path.length > 1 ? path[path.length - 2] : null;
+  const prev = pe ? (pe.tail || pe.seg) : null;
+  if (!prev || prev.kind !== 'word' || prev.text === 'の' || !firstPos(store.getRecord(prev.pack, prev.id)).includes('prt')) return;
+  const st = stemNouns(store, seg.text, [], ranking);
+  if (!st.length) return;
+  seg.nounId = seg.id;
+  seg.id = st[0].id;
+  seg.rule = 9;
+  seg.via = CONTINUATIVE;
+  seg.base = st[0].base;
+  seg.others += st.length;
 }
 
 /** Lowest-weight path over a run of n characters: the list of its edges. */
@@ -701,13 +821,15 @@ function altSplits(store, edges, path, from, margin) {
   const cuts = [0];
   for (const e of path) cuts.push(cuts[cuts.length - 1] + e.L);
   const isCut = new Set(cuts);
+  // SPEC 39.1 / 42.1: an edge of two pieces (seg + tail) is cut between them too: no alternative repeats its pieces
+  path.forEach((e, x) => { if (e.tail) isCut.add(cuts[x] + charLen(e.seg.text)); });
   const out = [];
   const mk = (i, j, segs, delta) => ({ start: from + cuts[i], end: from + cuts[j], segments: segs, instead: path.slice(i, j).flatMap((e) => (e.tail ? [e.seg.text, e.tail.text] : [e.seg.text])), delta });
   const fnPiece = (seg) => (oneKana(seg) ? ALT_PARTICLES.has(seg.text) : charLen(seg.text) === 2 && isFunctionWord(store, seg));
   const wordPiece = (seg) => seg.rule === 1 && charLen(seg.text) >= 2;
   for (let i = 0; i < path.length; i++) {
     // B. the chosen word i cut in two
-    if (path[i].seg.kind === 'word') {
+    if (path[i].seg.kind === 'word' && !path[i].tail) {
       const a = cuts[i], b = cuts[i + 1];
       const found = [];
       for (let p = a + 1; p < b; p++) {

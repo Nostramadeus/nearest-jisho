@@ -319,13 +319,16 @@ export const VOCAB_NORM_NOTE = 'Not in our dictionaries. SudachiDict gives this 
 export const vocabSoundNote = (form, dbl) => `Not in our dictionaries. <span lang="ja">${esc(form)}</span> is the short, one-time form of the sound word <span lang="ja">${esc(dbl)}</span>; the meaning is close:`;
 const VOCAB_POS = { n: 'Noun', pn: 'Pronoun', na: 'Na-adjective', adv: 'Adverb', int: 'Interjection', adn: 'Pre-noun adjectival', conj: 'Conjunction', v: 'Verb', v1: 'Ichidan verb', v5: 'Godan verb', adj: 'I-adjective' };
 /** SPEC 37: row of a word our dictionaries lack, with the lookup links in normal size. */
-export function vocabRowHtml(h) {
+export function vocabRowHtml(h, opts = {}) {
   const v = h.vocab;
   const kana = v.reading && v.reading !== v.form && kanaToRomaji(v.reading) !== kanaToRomaji(v.form) ? ` <span class="kana" lang="ja">${esc(v.reading)}</span>` : '';
   const known = (h.stems || []).length > 0;
   return `<div class="vrow"><p><span class="seg" lang="ja">${esc(v.form)}</span>${kana} <span class="pos">${esc(VOCAB_POS[v.pos] || '')}</span></p>` +
     (v.via ? `<p class="info"><span lang="ja">${esc(h.segment)}</span> is the ${esc(v.via)} form of <span lang="ja">${esc(v.form)}</span></p>` : '') +
-    `<p>${h.sound ? vocabSoundNote(v.form, h.sound) : known ? VOCAB_NORM_NOTE : VOCAB_NOTE}</p>` + (h.stems || []).map((st) => { const x = partRow(st); return `<a class="fnrow part" href="${esc(entryHash(x.addr))}"><span class="seg" lang="ja">${esc(x.head)}</span>${x.reading ? ` <span class="kana" lang="ja">${esc(x.reading)}</span>` : ''}${x.gloss ? ` <span class="info">${esc(x.gloss)}</span>` : ''}</a>`; }).join('') +
+    `<p>${h.sound ? vocabSoundNote(v.form, h.sound) : known ? VOCAB_NORM_NOTE : VOCAB_NOTE}</p>` +
+    // SPEC 42.3: the standard spelling's first record as a full card (every sense), the others as rows
+    (h.normCard && h.stems[0].rec ? cardHtml({ ...h.stems[0], hl: null }, 'v', 0, opts) : '') +
+    (h.stems || []).slice(h.normCard && h.stems[0].rec ? 1 : 0).map((st) => { const x = partRow(st); return `<a class="fnrow part" href="${esc(entryHash(x.addr))}"><span class="seg" lang="ja">${esc(x.head)}</span>${x.reading ? ` <span class="kana" lang="ja">${esc(x.reading)}</span>` : ''}${x.gloss ? ` <span class="info">${esc(x.gloss)}</span>` : ''}</a>`; }).join('') +
     `<p class="lookup">${lookupLineHtml(v.form)}</p></div>`;
 }
 
@@ -521,7 +524,7 @@ export function textGroupHtml(g, gi, opts = {}) {
     if (h.readingHead) html += `<p class="altsub">${esc(h.readingHead)}</p>`;
     html += `<div class="titem${h.alt ? ' alt ' + altCls(h.altIdx) : ''}${h.fromReading ? ' reading' : ''}" id="t-${i}">`;
     if (h.pack === 'kanji') html += kanjiRowHtml(h);
-    else if (h.pack === 'vocab') html += vocabRowHtml(h);
+    else if (h.pack === 'vocab') html += vocabRowHtml(h, opts);
     else if (h.fn) html += functionRowHtml(h);
     else {
       html += cardHtml(h, gi, i, opts);
