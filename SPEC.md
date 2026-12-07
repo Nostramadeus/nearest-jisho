@@ -1549,3 +1549,18 @@ Kept as it was: 「えっ……？」髪だった。真っ赤な毛が、床に�
   label) and the noun as the same-spelling card after it. Only right after a particle other than の in the same run (心が揺らぎ、,
   彼は立ち上がり、); not at the start of a run (理解、喜び、: a list), after a noun (予報通り、, 学校嫌い、), after a verb (しない限り、)
   or after の (彼の考え、).
+
+## 43. A word written with a later spelling keeps that spelling (owner 2026-12-08)
+
+Owner's report: 海の魔獣によって牽(ひ)かれる船は. 牽かれる is the passive of 牽く, the third written form of the record 引く・曳く・牽く.
+The card and the opened entry both showed 引く, so the kanji 牽 was not on screen.
+
+### 43.1 Card headword (`headParts` in render.js)
+- A hit found through a verb form (via passive, past, ...) carries `base` (牽く). When the highlighted form (牽かれる) is not a
+  written form of the record but `base` is, the card shows `base` as its headword, marked like an exact spelling match.
+
+### 43.2 Entry page (`entryHash`, `parseEntryHash`, `entryData` in search/entry.js)
+- When a card's headword is a written form other than the record's first, its link adds `&f=<form>` (#w=引く&r=ひく&p=words&f=牽く).
+  The address still resolves through w / r / n; f only picks what is shown.
+- The entry page then shows f as the headword, lists the other written forms (引く、曳く) under "Other forms", and shows the kanji
+  of f first (牽, then 引). Start / end lists still use the first written form. Favorites keep the address without f.

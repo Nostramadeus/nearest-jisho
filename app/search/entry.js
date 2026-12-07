@@ -21,8 +21,8 @@ export function entryAddress(pack, rec, n = 0) {
 }
 
 /** Hash for an entry address: #w=..&r=..&p=.. (+ &n=.. when n > 0, SPEC 34.12) */
-export function entryHash({ w, r, p, n }) {
-  return `#w=${encodeURIComponent(w)}&r=${encodeURIComponent(r)}&p=${encodeURIComponent(p)}${n > 0 ? `&n=${n}` : ''}`;
+export function entryHash({ w, r, p, n, f }) {
+  return `#w=${encodeURIComponent(w)}&r=${encodeURIComponent(r)}&p=${encodeURIComponent(p)}${n > 0 ? `&n=${n}` : ''}${f ? `&f=${encodeURIComponent(f)}` : ''}`;
 }
 
 /** Parse "#w=..&r=..&p=.." (or without #). Returns null when it is not an entry address. */
@@ -41,6 +41,7 @@ export function parseEntryHash(hash) {
   const a = { w: out.w, r: out.r || '', p: out.p };
   const n = Number.parseInt(out.n, 10); // SPEC 34.12: an old address without n is n = 0
   if (n > 0) a.n = n;
+  if (out.f) a.f = out.f; // SPEC 43.2: the written form to show as the headword
   return a;
 }
 
@@ -200,18 +201,20 @@ export function pitchOf(store, rec) {
  * Everything the entry page shows for one record.
  * opts.sentLoading: the sentence pack is still on its way -> sentences = null (page says "Loading sentences…").
  */
-export function entryData(store, pack, id, { ranking = 'fiction', sentLoading = false } = {}) {
+export function entryData(store, pack, id, { ranking = 'fiction', sentLoading = false, form = '' } = {}) {
   const rec = store.getRecord(pack, id);
   // SPEC 19.2: uk words show their kana form; the written form still names the kanji blocks and the start / end lists
   const written = (rec.k && rec.k[0]) || (rec.r && rec.r[0]) || '';
-  const head = shownHead(rec);
+  // SPEC 43.2: opened from a card spelled 牽く (a later written form of 引く), the page shows 牽く and its kanji first
+  const pick = form && (rec.k || []).includes(form) ? form : '';
+  const head = pick || shownHead(rec);
   // SPEC 27.2: readings with a JMdict priority tag are listed first (the address keeps rec.r[0])
   const readings = readingsByPriority(rec);
   const reading = readings[0] || '';
   const data = {
     pack, rec, head, reading, readings, n: addressOrdinal(store, pack, id), // SPEC 34.12
     romaji: reading ? kanaToRomaji(reading) : '',
-    kanji: kanjiBlocks(store, written),
+    kanji: kanjiBlocks(store, pick + written),
     written,
     startsWith: [],
     endsWith: [],

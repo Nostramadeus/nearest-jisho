@@ -227,7 +227,7 @@ async function answerEntry(m) {
   const id = findEntry(store, m.pack, m.w, m.r, m.n || 0);
   // sentences: still loading only while the sentence pack is listed and neither loaded nor failed
   const sentLoading = !!inUse[SENT] && !loaded[SENT] && !failed[SENT];
-  const data = id < 0 ? null : entryData(store, m.pack, id, { ranking: m.ranking, sentLoading });
+  const data = id < 0 ? null : entryData(store, m.pack, id, { ranking: m.ranking, sentLoading, form: m.f || '' });
   post({ type: 'entry', id: m.id, pack: m.pack, w: m.w, r: m.r, data });
 }
 function entryReady(m) {

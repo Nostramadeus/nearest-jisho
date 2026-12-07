@@ -471,6 +471,7 @@ const STUDY = [
   ['心が揺らぎ、涙が出た', (r) => textHead(r, '揺らぎ') === '揺らぐ' && textItem(r, '揺らぎ').via === 'continuative', '42.4 揺らぎ、 = 揺らぐ (the noun 揺らぎ follows)'],
   ['雪が積もり、道が消えた', (r) => textHead(r, '積もり') === '積もる', '42.4 積もり、 = 積もる'],
   ['彼の考え、それは正しい', (r) => textHead(r, '考え') === '考え', '42.4 after の the noun stays (考え)'],
+  ['海の魔獣によって牽(ひ)かれる船は', (r) => textHead(r, '牽かれる') === '引く' && textItem(r, '牽かれる').base === '牽く', '43.1 牽かれる = 引く record, base 牽く (the card shows 牽く)'],
 ];
 /** "Words in this text" item of one segment. */
 function textItem(r, seg) {

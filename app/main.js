@@ -271,14 +271,14 @@ function showEntry(addr) {
   entryEl.innerHTML = '<p class="empty">Loading the entry.</p>';
   window.scrollTo(0, 0);
   S.entryReq++;
-  worker.postMessage({ type: 'entry', id: S.entryReq, pack: addr.p, w: addr.w, r: addr.r, n: addr.n || 0, ranking: S.ranking });
+  worker.postMessage({ type: 'entry', id: S.entryReq, pack: addr.p, w: addr.w, r: addr.r, n: addr.n || 0, f: addr.f || '', ranking: S.ranking });
 }
 
 /** Ask again for the open entry (same page, same scroll position), e.g. when the sentence pack arrives. */
 function refreshEntry() {
   S.entryReq++;
   const a = S.entry;
-  worker.postMessage({ type: 'entry', id: S.entryReq, pack: a.p, w: a.w, r: a.r, n: a.n || 0, ranking: S.ranking });
+  worker.postMessage({ type: 'entry', id: S.entryReq, pack: a.p, w: a.w, r: a.r, n: a.n || 0, f: a.f || '', ranking: S.ranking });
 }
 
 function onEntry(m) {

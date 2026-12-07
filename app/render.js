@@ -121,7 +121,7 @@ export function markTokens(text, tokens) {
  * Headword, reading line and marks of a card. SPEC 19.2: a record whose first sense is uk shows its kana form as the
  * headword (kanji forms go to "Other forms"), except when the typed query / segment equals one of its forms (hl k).
  */
-export function headParts(rec, hl) {
+export function headParts(rec, hl, base) {
   const kf = rec.k || [], rf = rec.r || [];
   const uk = usuallyKana(rec);
   const kanaHead = !kf.length || uk;
@@ -130,7 +130,8 @@ export function headParts(rec, hl) {
   const readOf = (k) => readingsFor(rec, k)[0] || '';
   let head = kanaHead ? (rf[0] || kf[0] || '') : kf[0], reading = kanaHead ? '' : readOf(kf[0]), headMark = null, readMark = null;
   if (hl && hl.space === 'k') {
-    if (kf.includes(hl.form)) { head = hl.form; headMark = -1; reading = readOf(hl.form); }
+    const kform = kf.includes(hl.form) ? hl.form : base && kf.includes(base) ? base : null; // SPEC 43.1: 牽かれる -> 牽く
+    if (kform) { head = kform; headMark = -1; reading = readOf(kform); }
     else if (rf.includes(hl.form)) {
       if (kanaHead) { head = hl.form; headMark = -1; } else { reading = hl.form; readMark = -1; }
     }
@@ -242,7 +243,7 @@ export function cardHtml(hit, gi, ri, opts = {}) {
   const rec = hit.rec;
   const isWikt = hit.pack === 'wikt';
   const isName = hit.pack === 'names';
-  const { head, reading, headMark, readMark } = headParts(rec, hit.hl);
+  const { head, reading, headMark, readMark } = headParts(rec, hit.hl, hit.base);
   const tags = [];
   if (rec.c) tags.push('<span class="tag">common</span>');
   if (rec.j) tags.push(`<span class="tag g">N${esc(rec.j)}</span>`);
@@ -270,7 +271,7 @@ export function cardHtml(hit, gi, ri, opts = {}) {
   const link = isWikt && rec.u
     ? `<div class="link"><a href="${esc(rec.u)}" target="_blank" rel="noopener">Open in Wiktionary</a></div>` : '';
   const addr = entryAddress(hit.pack, rec, hit.n || 0); // SPEC 34.12
-  const href = entryHash(addr);
+  const href = entryHash(head !== addr.w && (rec.k || []).includes(head) ? { ...addr, f: head } : addr); // SPEC 43.2
   const fu = reading ? furigana(head, reading) : null; // SPEC 22: reading over its own kanji; else the plain line
   // SPEC 26.1: romaji of the reading (of the headword when it is kana) under the word; a setting hides it via CSS
   const romaSrc = reading || (KANA_ONLY.test(head || '') ? head : '');
