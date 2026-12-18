@@ -33,7 +33,7 @@ export const STEM_NOUN = 'stem used as a noun';
 export const stemNounNote = (head) => `stem of ${head}, used as a noun`;
 export const STEM_NOUN_MIN = 2;
 const VERB = T.V1 | T.V5 | T.VS;
-const DERIVED_BASE = VERB | T.VK;
+const DERIVED_BASE = VERB | T.VK | T.VSN; // 44.3: noun + する (勉強され = 勉強する)
 const KANJI_RE = /[一-鿿㐀-䶿々〆]/;
 const DERIVED_VIA = new Set(['passive', 'potential', 'potential or passive', 'causative', 'causative-passive']);
 
@@ -87,7 +87,7 @@ export function derivedHead(base, rec) {
   const forms = [...(rec.k || []), ...(rec.r || [])];
   if (!base || forms.includes(base)) return null;
   for (const c of deinflect(base, 1)) {
-    if (c.via.length === 1 && DERIVED_VIA.has(c.via[0]) && forms.includes(c.form) && hasPos(rec, c.type)) return `${base} (${c.via.join(' + ')} of ${c.form})`;
+    if (c.via.length === 1 && DERIVED_VIA.has(c.via[0]) && forms.includes(c.form) && hasPos(rec, c.type)) return `${base} (${c.via.join(' + ')} of ${c.form}${c.suru ? 'する' : ''})`;
   }
   return null;
 }

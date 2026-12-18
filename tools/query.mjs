@@ -479,6 +479,7 @@ const STUDY = [
   ['彼に殴られ、倒れた', (r) => textHead(r, '殴られ') === '殴る' && textItem(r, '殴られ').via === 'continuative', '44.1 殴られ、 = 殴る (passive stem, continuative)'],
   ['書かれはした', (r) => textHead(r, '書かれ') === '書く', '44.1 書かれ + は + した = 書く'],
   ['車を盗まれ、歩くしかなかった。', (r) => textHead(r, '盗まれ') === '盗む', '44.1 盗まれ、 = 盗む'],
+  ['犯人は逮捕され、刑務所に入れられた。', (r) => textHead(r, '逮捕され') === '逮捕' && textItem(r, '逮捕され').via === 'continuative', '44.3 逮捕され、 = 逮捕する (noun + する), not 逮捕 / され (去る)'],
   ['犯人は手錠をかけられ、連行された。', (r) => groupOf(r, 'text').segments.some((x) => x.text === '手錠'), '44.2 手錠 stays (no 錠を掛ける expression from a stem)'],
 ];
 /** "Words in this text" item of one segment. */

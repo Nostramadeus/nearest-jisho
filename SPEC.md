@@ -1585,3 +1585,9 @@ stem, and 踏みにじられる is not a dictionary entry. Same for 殴られ, �
 - Kuru counts (来られ = 来る くる first; before, only 来る きたる matched).
 - No verb form with を or が (手錠をかけられ split as 手 / 錠をかけられ = 錠を掛ける).
 - Rerun of the 43 affected Tatoeba sentences after the guards: 19 changed, all better, 0 worse.
+
+### 44.3 Noun + する (owner 2026-12-18: "fix those")
+- A noun that takes する counts as the verb (勉強され = 勉強する, 逮捕され、, 向上させ). Note: "stem of 逮捕される (passive of 逮捕する)".
+- Check: the 2,419 Tatoeba sentences with a kanji before され / させ: 13 changed, all better (され was 去る imperative), 0 worse.
+- Left open: 呼ばれ shows the rare 呼ばる imperative before 呼ばれる (a ranking ruling); stem + 続ける / 始める compounds
+  (使われ続けた, 使い続けた); 愛され shows only its Wiktionary form entry; した after stem + は shows 下.
