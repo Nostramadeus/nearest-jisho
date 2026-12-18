@@ -472,6 +472,9 @@ const STUDY = [
   ['雪が積もり、道が消えた', (r) => textHead(r, '積もり') === '積もる', '42.4 積もり、 = 積もる'],
   ['彼の考え、それは正しい', (r) => textHead(r, '考え') === '考え', '42.4 after の the noun stays (考え)'],
   ['海の魔獣によって牽(ひ)かれる船は', (r) => textHead(r, '牽かれる') === '引く' && textItem(r, '牽かれる').base === '牽く', '43.1 牽かれる = 引く record, base 牽く (the card shows 牽く)'],
+  ['踏みにじられはしたものの', (r) => textHead(r, '踏みにじられ') === '踏みにじる', '44.1 (owner) 踏みにじられ + は + した: stem of the passive 踏みにじられる = 踏みにじる'],
+  ['彼に殴られ、倒れた', (r) => textHead(r, '殴られ') === '殴る' && textItem(r, '殴られ').via === 'continuative', '44.1 殴られ、 = 殴る (passive stem, continuative)'],
+  ['書かれはした', (r) => textHead(r, '書かれ') === '書く', '44.1 書かれ + は + した = 書く'],
 ];
 /** "Words in this text" item of one segment. */
 function textItem(r, seg) {

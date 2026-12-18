@@ -6,7 +6,7 @@ import { prepareQuery, distance, budget, reasonFor, letterMask, popcount, INF, P
 import { kanaVariants, latinVoicedVariants, KANA_LABEL } from './kanavariants.js';
 import { ADJ_CUT, posBits, viaNote, isDerivedLabel, redupWordOk, voicedRedup, STEM, REDUP, REDUP_NOTE, REDUP_UNKNOWN, T } from './deinflect.js';
 import { idiomCands } from './idioms.js';
-import { doublingAttested, stemNouns, ownRecords, stemNounNote, STEM_NOUN } from './stems.js';
+import { doublingAttested, stemNouns, ownRecords, stemNounNote, STEM_NOUN, derivedHead } from './stems.js';
 import { segmentText, mixedWhole, isFunctionWord, deinflectAll, wiktPosBits, expressionParts, COUNTER_NOTE, TEXT_MAX_CHARS, TEXT_MIN_CHARS, SEGMENT_MAX_LEN, STEM_PARTICLE, OKURI_DROPPED, KANJI_SPELLING, CONTINUATIVE, spellingCands } from './segment.js';
 import { mixedNote } from './mixed.js';
 import { VOCAB, vocabFind } from './vocab.js';
@@ -1063,7 +1063,8 @@ export function search(store, query, opts = {}) {
         const rec = store.getRecord(h.pack, h.id);
         const hd = (rec.k || []).includes(h.base) ? h.base : ((rec.k || [])[0] || h.base);
         const extra = h.via === UNATTESTED ? h.extra : String(h.via).split(' + ').slice(1).join(' + ');
-        h.note = (h.via === STEM_NOUN ? stemNounNote(hd) : h.via === UNATTESTED ? REDUP_UNKNOWN(hd, h.word) : REDUP_NOTE(hd, h.word)) + (h.via !== STEM_NOUN && extra ? ` (${extra})` : '');
+        const dh = h.via === STEM_NOUN ? derivedHead(h.base, rec) : null; // SPEC 44
+        h.note = (dh ? `stem of ${dh}` : h.via === STEM_NOUN ? stemNounNote(hd) : h.via === UNATTESTED ? REDUP_UNKNOWN(hd, h.word) : REDUP_NOTE(hd, h.word)) + (h.via !== STEM_NOUN && extra ? ` (${extra})` : '');
       }
       else if (h.via && h.via !== 'contains') {
         const rec = store.getRecord(h.pack, h.id);
@@ -1453,8 +1454,9 @@ function textGroup(store, ctx, typed, readings = []) {
       const head = (rec.k || []).includes(seg.base) ? seg.base : ((rec.k || [])[0] || seg.base);
       r.note = String(seg.via).startsWith(REDUP) && seg.word ? REDUP_NOTE(head, true) : viaNote(seg.text, head + (seg.suru ? 'する' : ''), seg.via);
       // SPEC 39.1 - 39.3
-      if (seg.via === STEM_PARTICLE) r.note = stemParticleNote(head, seg.particle);
-      else if (seg.via === CONTINUATIVE) r.note = continuativeNote(seg.text, head); // SPEC 42.4
+      const dhead = seg.via === STEM_PARTICLE || seg.via === CONTINUATIVE ? derivedHead(seg.base, rec) || head : head; // SPEC 44
+      if (seg.via === STEM_PARTICLE) r.note = stemParticleNote(dhead, seg.particle);
+      else if (seg.via === CONTINUATIVE) r.note = continuativeNote(seg.text, dhead); // SPEC 42.4
       else if (seg.via === OKURI_DROPPED || seg.via === KANJI_SPELLING) r.note = spellingNote(seg.text, seg.base, seg.via);
     } else if (seg.rule === 5) { // SPEC 30
       r.base = seg.base;

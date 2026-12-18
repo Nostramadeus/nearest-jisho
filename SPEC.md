@@ -1564,3 +1564,16 @@ The card and the opened entry both showed 引く, so the kanji 牽 was not on sc
   The address still resolves through w / r / n; f only picks what is shown.
 - The entry page then shows f as the headword, lists the other written forms (引く、曳く) under "Other forms", and shows the kanji
   of f first (牽, then 引). Start / end lists still use the first written form. Favorites keep the address without f.
+
+## 44. Stem of a passive, potential or causative form (owner 2026-12-18)
+
+Owner's report: 踏みにじられはしたものの split as 踏 / みに / じ / られ / は / した / ものの. 踏みにじられ is the stem of
+踏みにじられる (passive of 踏みにじる). The bare-stem lookup (`stemNouns`, SPEC 35.9) only looked for a dictionary verb with that
+stem, and 踏みにじられる is not a dictionary entry. Same for 殴られ, 書かれ, 食べさせ, 踏まれ.
+
+### 44.1 Lookup (`stemNouns` in search/stems.js)
+- When no dictionary verb has the stem, the text starts with a kanji, and stem + る deinflects (at most 2 steps, only passive,
+  potential, potential or passive, causative, causative-passive) to a verb of the words pack of the matching class: that verb.
+  Base = the derived form (踏みにじられる). Kana-only stems are left out (かれ would give く).
+- Every caller gains it: the whole query (stem hit, tier 0 sub 4), stem + particle + する (39.1), continuative (42.4).
+- Note (`derivedHead`): "stem of 踏みにじられる (passive of 踏みにじる)", not "used as a noun".

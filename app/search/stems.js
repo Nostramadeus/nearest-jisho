@@ -1,6 +1,6 @@
 // SPEC 35.8 / 35.9: bare verb stems (masu stems) typed on their own or twice. Pure module: worker and node.
 import { toHiragana, isKana } from './romaji.js';
-import { masuBases, masuOf, posBits, T } from './deinflect.js';
+import { masuBases, masuOf, posBits, T, deinflect } from './deinflect.js';
 import { ATTESTED_DOUBLINGS } from './additions.js';
 
 const allKana = (s) => Array.from(s).every((c) => isKana(c.codePointAt(0)));
@@ -33,6 +33,8 @@ export const STEM_NOUN = 'stem used as a noun';
 export const stemNounNote = (head) => `stem of ${head}, used as a noun`;
 export const STEM_NOUN_MIN = 2;
 const VERB = T.V1 | T.V5 | T.VS;
+const KANJI_RE = /[一-鿿㐀-䶿々〆]/;
+const DERIVED_VIA = new Set(['passive', 'potential', 'potential or passive', 'causative', 'causative-passive']);
 
 /**
  * SPEC 35.9: the verbs whose bare masu stem is `typed` (ふかし, 吹かし -> 吹かす ...), best rank first: [{ id, base }].
@@ -59,7 +61,32 @@ export function stemNouns(store, typed, own, ranking = 'fiction') {
       out.set(id, b.form);
     }
   }
+  // SPEC 44: no verb has this stem, but it is the stem of a passive / potential / causative form (踏みにじられ = stem of
+  // 踏みにじられる, passive of 踏みにじる; 殴られ, 書かれ, 食べさせ). Kanji first only (a kana stem like かれ is too loose).
+  // The base stays the derived form, so the note reads "stem of 踏みにじられる".
+  if (!out.size && !kana && KANJI_RE.test(w[0])) {
+    const derived = w + 'る';
+    for (const c of deinflect(derived, 2)) {
+      if (!(c.type & VERB) || !c.via.length || !c.via.every((v) => DERIVED_VIA.has(v)) || Array.from(c.form).length < 2) continue;
+      for (const id of idsOf(store, 'words', c.form)) {
+        if (!out.has(id) && hasPos(store.getRecord('words', id), c.type)) out.set(id, derived);
+      }
+    }
+  }
   return Array.from(out, ([id, base]) => ({ id, base })).sort((x, y) => store.rank('words', x.id, ranking) - store.rank('words', y.id, ranking) || x.id - y.id);
+}
+
+/**
+ * SPEC 44: base = a derived form stemNouns gave (踏みにじられる) for record rec (踏みにじる): the head to show in notes,
+ * "踏みにじられる (passive of 踏みにじる)". null when base is a spelling or reading of rec itself.
+ */
+export function derivedHead(base, rec) {
+  const forms = [...(rec.k || []), ...(rec.r || [])];
+  if (!base || forms.includes(base)) return null;
+  for (const c of deinflect(base, 2)) {
+    if (c.via.length && c.via.every((v) => DERIVED_VIA.has(v)) && forms.includes(c.form) && hasPos(rec, c.type)) return `${base} (${c.via.join(' + ')} of ${c.form})`;
+  }
+  return null;
 }
 
 /** Records the text is an entry of: its written form, or (kana) its hiragana form. */
