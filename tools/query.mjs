@@ -165,6 +165,9 @@ const ACCEPT = [
   ['こん虫', 'fiction', (r) => r.groups[0].id === 'words' && head(firstResult(r)) === '昆虫' && firstResult(r).via === 'mixed', '昆虫 first for こん虫 (SPEC 30.2)'],
   ['首と肩', 'fiction', (r) => r.groups[0].id === 'text' && r.groups[0].segments.map((x) => x.text).join('/') === '首/と/肩', '首と stays 首 + と, not 首都 (SPEC 30.3)'],
   ['覆', 'fiction', (r) => groupOf(r, 'words').results.slice(0, 5).map(head).includes('覆す'), '覆す in the top 5 for the single kanji (SPEC 28.2)'],
+  ['知らせ', 'fiction', (r) => groupOf(r, 'words').results.every((h) => head(h) !== '知る'), '44.2 知らせ is the noun (and 知らす), never 知る'],
+  ['組み合わせ', 'fiction', (r) => groupOf(r, 'words').results.every((h) => head(h) !== '組み合う'), '44.2 組み合わせ: no 組み合う'],
+  ['来られ', 'fiction', (r) => { const h = groupOf(r, 'words').results[0]; return head(h) === '来る' && store.getRecord('words', h.id).r[0] === 'くる'; }, '44.2 来られ = 来る (くる), not 来る (きたる)'],
   ['覆さん', 'fiction', (r) => head(firstResult(r)) === '覆す' && firstResult(r).via === "negative (-n) or literary volitional (-n, 'will / let us')", '覆す first, as the -n form (SPEC 28.3; label SPEC 34.10)'],
   ['kutsugaesan', 'fiction', (r) => head(firstResult(r)) === '覆す' && firstResult(r).via === "negative (-n) or literary volitional (-n, 'will / let us')", '覆す first, as the -n form (SPEC 28.3; label SPEC 34.10)'],
   ['地団駄', 'fiction', (r) => groupOf(r, 'words').results.every((h) => { const rec = store.getRecord(h.pack, h.id); return !(rec.k || []).includes('地団駄をふむ') && (!(rec.k || []).includes('地団駄を踏む') || (rec.h || []).includes('地団駄をふむ')); }),
@@ -475,6 +478,8 @@ const STUDY = [
   ['踏みにじられはしたものの', (r) => textHead(r, '踏みにじられ') === '踏みにじる', '44.1 (owner) 踏みにじられ + は + した: stem of the passive 踏みにじられる = 踏みにじる'],
   ['彼に殴られ、倒れた', (r) => textHead(r, '殴られ') === '殴る' && textItem(r, '殴られ').via === 'continuative', '44.1 殴られ、 = 殴る (passive stem, continuative)'],
   ['書かれはした', (r) => textHead(r, '書かれ') === '書く', '44.1 書かれ + は + した = 書く'],
+  ['車を盗まれ、歩くしかなかった。', (r) => textHead(r, '盗まれ') === '盗む', '44.1 盗まれ、 = 盗む'],
+  ['犯人は手錠をかけられ、連行された。', (r) => groupOf(r, 'text').segments.some((x) => x.text === '手錠'), '44.2 手錠 stays (no 錠を掛ける expression from a stem)'],
 ];
 /** "Words in this text" item of one segment. */
 function textItem(r, seg) {

@@ -1577,3 +1577,11 @@ stem, and 踏みにじられる is not a dictionary entry. Same for 殴られ, �
   Base = the derived form (踏みにじられる). Kana-only stems are left out (かれ would give く).
 - Every caller gains it: the whole query (stem hit, tier 0 sub 4), stem + particle + する (39.1), continuative (42.4).
 - Note (`derivedHead`): "stem of 踏みにじられる (passive of 踏みにじる)", not "used as a noun".
+
+### 44.2 Guards (Sonnet check 2026-12-18: 12 wrong of 152 edge cases, 1 worse of 110,186 Tatoeba sentences)
+- Not when the typed text is itself a words-pack form (生まれ, 合わせ, 知らせ, 組み合わせ, 嫌がらせ, 気づかれ: about 100 such nouns
+  gained an unrelated verb card or a false "stem of 知る, used as a noun" row).
+- One deinflection step only (被せられ gave "potential + potential or passive of 被す").
+- Kuru counts (来られ = 来る くる first; before, only 来る きたる matched).
+- No verb form with を or が (手錠をかけられ split as 手 / 錠をかけられ = 錠を掛ける).
+- Rerun of the 43 affected Tatoeba sentences after the guards: 19 changed, all better, 0 worse.
