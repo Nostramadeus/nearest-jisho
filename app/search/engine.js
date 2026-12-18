@@ -616,7 +616,7 @@ function idiomHits(store, ctx, word, hits, shown = word) {
 function stemHits(store, ctx, word, hits) {
   if (!word) return;
   const own = [...hits.values()].filter((h) => h.tier === 0 && !h.via).map((h) => store.getRecord('words', h.id));
-  for (const c of stemNouns(store, word, own, ctx.ranking)) {
+  for (const c of stemNouns(store, word, own, ctx.ranking, true)) { // true: whole query (SPEC 44.4)
     const old = hits.get(c.id);
     if (old && old.tier === 0) continue;
     hits.set(c.id, { pack: 'words', id: c.id, tier: 0, sub: 4, cost: 0, c10: 1, via: STEM_NOUN, base: c.base, typed: word, space: 'k', key: c.base, keyLen: c.base.length });

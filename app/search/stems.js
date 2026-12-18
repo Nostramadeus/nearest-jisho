@@ -36,13 +36,14 @@ const VERB = T.V1 | T.V5 | T.VS;
 const DERIVED_BASE = VERB | T.VK | T.VSN; // 44.3: noun + する (勉強され = 勉強する)
 const KANJI_RE = /[一-鿿㐀-䶿々〆]/;
 const DERIVED_VIA = new Set(['passive', 'potential', 'potential or passive', 'causative', 'causative-passive']);
+export const KANA_DERIVED_MIN = 4; // SPEC 44.4: a kana stem needs 4+ kana (なぐられ yes; かれ, かかれ, よばれ no)
 
 /**
  * SPEC 35.9: the verbs whose bare masu stem is `typed` (ふかし, 吹かし -> 吹かす ...), best rank first: [{ id, base }].
  * The stem has 2 or more kana (its reading, for a kanji spelling). `own` = the records the typed text is an entry of: a
  * verb whose stem noun is one of them (飲み for 飲む), and the other verbs of the same base, are left out. Nouns that take する (JMdict vs) are no verbs here.
  */
-export function stemNouns(store, typed, own, ranking = 'fiction') {
+export function stemNouns(store, typed, own, ranking = 'fiction', wholeQuery = false) {
   const kana = allKana(typed);
   const w = kana ? toHiragana(typed) : typed;
   const out = new Map();
@@ -67,7 +68,9 @@ export function stemNouns(store, typed, own, ranking = 'fiction') {
   // The base stays the derived form, so the note reads "stem of 踏みにじられる".
   // 44.2: not when the typed text is itself a dictionary word (生まれ, 知らせ, 組み合わせ: the noun / its own verb wins); one
   // step only (被せられ is not "potential + passive of 被す"); kuru counts (来られ = 来る くる); no を / が expression (錠をかける).
-  if (!out.size && !kana && KANJI_RE.test(w[0]) && !idsOf(store, 'words', w).length) {
+  // 44.4: a kana stem (うちすえられ, uchisuerare) counts only as the WHOLE query and with 4+ kana; the text splitter never uses it.
+  const kanaOk = kana && wholeQuery && Array.from(w).length >= KANA_DERIVED_MIN;
+  if (!out.size && (kanaOk || (!kana && KANJI_RE.test(w[0]))) && !idsOf(store, 'words', w).length) {
     const derived = w + 'る';
     for (const c of deinflect(derived, 1)) {
       if (!(c.type & DERIVED_BASE) || c.via.length !== 1 || !DERIVED_VIA.has(c.via[0]) || Array.from(c.form).length < 2 || /[をが]/.test(c.form)) continue;

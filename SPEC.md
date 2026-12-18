@@ -1591,3 +1591,10 @@ stem, and 踏みにじられる is not a dictionary entry. Same for 殴られ, �
 - Check: the 2,419 Tatoeba sentences with a kanji before され / させ: 13 changed, all better (され was 去る imperative), 0 worse.
 - Left open: 呼ばれ shows the rare 呼ばる imperative before 呼ばれる (a ranking ruling); stem + 続ける / 始める compounds
   (使われ続けた, 使い続けた); 愛され shows only its Wiktionary form entry; した after stem + は shows 下.
+
+### 44.4 Kana and romaji stems, whole query only (owner 2026-12-19: "uchisuerare doesn't seem to be processed properly")
+- uchisuerare / うちすえられ gave nothing / a split うち + す + えられ; 打ち据えられ already worked (44.1 needed a kanji first).
+- The 44.1 lookup now also runs for a kana stem (romaji turns into kana first) when it is the WHOLE query and has 4 or more
+  kana (`KANA_DERIVED_MIN`): なぐられ = 殴る, たべさせ = 食べる. 3 kana or fewer stay out (かかれ, よばれ, かれ). The 44.2 guards apply.
+- The text splitter never uses it (`stemNouns(..., wholeQuery)` is true only from engine `stemHits`), so sentence splits do not change.
+- The note shows the kana head for kana input: "stem of うちすえられる (potential or passive of うちすえる)".
